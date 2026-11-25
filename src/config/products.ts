@@ -205,12 +205,25 @@ export interface Product {
   isActive?: boolean;
   /** Portada lifestyle lista para el catálogo (producto + diseño + escena). */
   catalogCoverUrl?: string;
+  /** Encuadre exacto del modelo usado al capturar la portada publicada. */
+  catalogCoverModelPlacement?: { x: number; y: number; scale: number };
+  /** Pose de cámara usada en la portada para reproducir el mismo encuadre 3D. */
+  catalogCoverViewPose?: { theta: number; phi: number; zoom: number };
+  /** Capas fuente exactas con las que se generó la portada publicada. */
+  catalogCoverSceneUrl?: string;
+  catalogCoverForegroundUrl?: string;
+  /** Encuadre exacto de la capa frontal usado al capturar la portada. */
+  catalogCoverForegroundPlacement?: { x: number; y: number; scale: number };
   /** Texto corto que se muestra en la tarjeta del catálogo. */
   description?: string;
   /** Fondo ambiental sin producto para componer la vista previa de portada. */
   catalogSceneUrl?: string;
+  /** Capa PNG/WebP transparente que queda delante del modelo en la portada fija. */
+  catalogForegroundUrl?: string;
   /** Posición y escala del modelo al componer la portada de catálogo. */
   catalogModelPlacement?: { x: number; y: number; scale: number };
+  /** Posición y escala de la capa transparente frontal sobre la escena. */
+  catalogForegroundPlacement?: { x: number; y: number; scale: number };
   /** Habilita el lienzo de diseño continuo para productos envolventes. */
   allowPanorama360?: boolean;
   /** Marca de invalidación para propagar cambios del Admin al editor. */

@@ -165,11 +165,13 @@ function ProductModelPreview({ product, componentColors, enabledMeshNames }: { p
       enabledMeshNames={enabledMeshNames}
       showSafeAreaGuide
       safeArea={safeArea}
+      scene3DPlacement={{ x: 0, y: 0, scale: 1.12 }}
       activeViewIndex={0}
       activeViewName={activeView?.name}
       designCanvas={preview?.canvas}
       designViewSnapshots={preview?.snapshots}
       viewPose={preview?.pose}
+      allowPreviewZoom={false}
     />
     <div className="pointer-events-none absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border border-white/80 bg-white/85 px-4 py-2 text-xs font-medium text-slate-600 shadow-sm backdrop-blur">Arrastra el producto para girarlo</div>
     <div className="pointer-events-none absolute bottom-4 right-4 z-10 rounded-full border border-white/80 bg-white/85 px-3 py-2 text-[11px] font-semibold text-slate-600 shadow-sm backdrop-blur">{status}</div>

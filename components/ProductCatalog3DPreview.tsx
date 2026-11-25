@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FabricCanvasLike, PrintAreaBounds, PrintViewSnapshot } from '@/components/editor/Product3DViewer';
 import type { Product } from '@/src/store/useProductStore';
 import type { Draft3DViewPose } from '@/src/utils/designDraftStorage';
@@ -49,12 +49,77 @@ function makeSnapshots(product: Product, objectsByView: Record<string, any[]>): 
   });
 }
 
-export default function ProductCatalog3DPreview({ product, componentColors, enabledMeshNames }: {
+export default function ProductCatalog3DPreview({ product, componentColors, enabledMeshNames, selectedColor }: {
   product: Product;
   componentColors: Record<string, string>;
   enabledMeshNames: string[];
+  selectedColor?: string;
 }) {
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+  const [coverAspect, setCoverAspect] = useState<number | null>(null);
   const [preview, setPreview] = useState<{ canvas: FabricCanvasLike; snapshots: PrintViewSnapshot[]; pose?: Draft3DViewPose } | null>(null);
+  const view = product.views[0];
+  // Usa el encuadre capturado junto con la portada publicada. Cambiar el color
+  // solo modifica el material y mantiene la escala/posición de esa composición.
+  // Prioriza la composición guardada con la portada. Productos con portadas
+  // anteriores a esos metadatos conservan el encuadre de escena ya configurado.
+  const colorPreviewPlacement = product.catalogCoverModelPlacement ?? product.catalogModelPlacement ?? { x: 0, y: 0, scale: 1 };
+  const colorPreviewForegroundPlacement = product.catalogCoverForegroundPlacement ?? product.catalogForegroundPlacement;
+  const colorPreviewViewPose = product.catalogCoverViewPose ?? preview?.pose;
+  const colorPreviewSceneUrl = product.catalogCoverSceneUrl ?? product.catalogSceneUrl ?? view?.sceneBackgroundUrl;
+  const colorPreviewForegroundUrl = product.catalogCoverForegroundUrl ?? product.catalogForegroundUrl;
+  useEffect(() => {
+    const container = previewRef.current;
+    if (!container) return;
+    const measure = () => setFrameSize({ width: container.clientWidth, height: container.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!product.catalogCoverUrl) { setCoverAspect(null); return; }
+    const image = new Image();
+    image.onload = () => {
+      const aspect = image.naturalWidth / Math.max(1, image.naturalHeight);
+      setCoverAspect(Number.isFinite(aspect) && aspect > 0 ? aspect : null);
+    };
+    image.src = product.catalogCoverUrl;
+    return () => { image.onload = null; };
+  }, [product.catalogCoverUrl]);
+  const frameReady = Number.isFinite(frameSize.width) && Number.isFinite(frameSize.height) && frameSize.width > 0 && frameSize.height > 0;
+  const safeFrameWidth = frameReady ? frameSize.width : 1;
+  const safeFrameHeight = frameReady ? frameSize.height : 1;
+  const measuredCardAspect = safeFrameWidth / safeFrameHeight;
+  const cardAspect = Number.isFinite(measuredCardAspect) && measuredCardAspect > 0 ? measuredCardAspect : 1.08;
+  const viewerAspect = Number.isFinite(coverAspect) && (coverAspect ?? 0) > 0 ? coverAspect! : cardAspect;
+  const viewerWidth = Math.max(safeFrameWidth, safeFrameHeight * viewerAspect);
+  const viewerHeight = Math.max(safeFrameHeight, safeFrameWidth / viewerAspect);
+  useEffect(() => {
+    const frame = previewRef.current;
+    if (!frame) return;
+    const frameRequest = window.requestAnimationFrame(() => {
+      const rect = frame.getBoundingClientRect();
+      console.log('[catalog-color-preview] visor montado/actualizado', {
+        productId: product.id,
+        selectedColor,
+        model3dUrl: product.model3dUrl,
+        enabledMeshNames,
+        componentColors,
+        catalogModelPlacement: colorPreviewPlacement,
+        coverViewPose: colorPreviewViewPose,
+        foregroundPlacement: colorPreviewForegroundPlacement ?? { x: 0, y: 0, scale: 1 },
+        frame: { width: Math.round(rect.width), height: Math.round(rect.height) },
+        sceneBackgroundUrl: colorPreviewSceneUrl,
+        sceneForegroundUrl: colorPreviewForegroundUrl,
+        sceneBackgroundFit: 'contain',
+        coverAspect: viewerAspect,
+        viewerSize: { width: Math.round(viewerWidth), height: Math.round(viewerHeight) },
+      });
+    });
+    return () => window.cancelAnimationFrame(frameRequest);
+  }, [colorPreviewPlacement.scale, colorPreviewViewPose, componentColors, enabledMeshNames, product, selectedColor, viewerAspect, viewerHeight, viewerWidth]);
   useEffect(() => {
     let cancelled = false;
     let canvas: any;
@@ -92,7 +157,6 @@ export default function ProductCatalog3DPreview({ product, componentColors, enab
     return () => { cancelled = true; canvas?.dispose?.(); };
   }, [product]);
 
-  const view = product.views[0];
   const printArea = view?.printArea;
   const scale = view?.printAreaUnit === 'percent' ? CANVAS_SIZE / 100 : 1;
   const safeArea: PrintAreaBounds = {
@@ -111,7 +175,7 @@ export default function ProductCatalog3DPreview({ product, componentColors, enab
     viewCount: product.views.length,
   };
 
-  return <Product3DViewer
+  return <div ref={previewRef} className="absolute inset-0 overflow-hidden">{frameReady && <div className="absolute left-1/2 top-1/2" style={{ width: viewerWidth, height: viewerHeight, transform: 'translate(-50%, -50%)' }}><Product3DViewer
     product={product}
     componentColors={componentColors}
     enabledMeshNames={enabledMeshNames}
@@ -119,13 +183,21 @@ export default function ProductCatalog3DPreview({ product, componentColors, enab
     safeArea={safeArea}
     designCanvas={preview?.canvas}
     designViewSnapshots={preview?.snapshots}
-    viewPose={preview?.pose}
+    viewPose={colorPreviewViewPose}
     activeViewIndex={0}
     activeViewName={view?.name}
-    sceneBackgroundUrl={product.catalogSceneUrl || view?.sceneBackgroundUrl}
-    scene3DPlacement={product.catalogModelPlacement}
+    sceneBackgroundUrl={colorPreviewSceneUrl}
+    // Reutiliza el mismo encuadre de la portada compuesta para que el modelo
+    // conserve su tamaño cuando se cambia el color en la tarjeta.
+    scene3DPlacement={colorPreviewPlacement}
+    sceneForegroundUrl={colorPreviewForegroundUrl}
+        sceneForegroundPlacement={colorPreviewForegroundPlacement}
+    // La portada usa object-cover en la tarjeta. Reproducimos su proporción y
+    // recorte en el visor vivo para que cambiar el color no altere el tamaño.
+    sceneBackgroundFit="contain"
     staticView
     compact
-    hideSafeAreaOverlay
-  />;
+    safeAreaGuideColor="rgba(255,255,255,0.08)"
+    allowPreviewZoom={false}
+  /></div>}</div>;
 }

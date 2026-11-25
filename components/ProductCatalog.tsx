@@ -41,8 +41,12 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
   const imageSrc = product.catalogImages[imageIndex] ?? '';
   const isShowingCatalogCover = imageIndex === 0 && Boolean(product.catalogCoverUrl);
   const printPart = getCatalogPrintPart(product);
-  const hasAdminScene = Boolean(product.catalogSceneUrl || product.views[0]?.sceneBackgroundUrl);
-  const canColorModel = Boolean(printPart && printPart.enabled !== false && hasAdminScene && (product.model3dUrl?.trim() || product.id === 'termo-acero-inoxidable'));
+  // La portada publicada es el requisito para ofrecer colores. Los metadatos
+  // de composición se usan cuando existen; en portadas antiguas se conservan
+  // los ajustes de escena previos para no retirarles los controles.
+  const hasPublishedCover = Boolean(product.catalogCoverUrl);
+  const hasSceneForColorPreview = Boolean(product.catalogCoverSceneUrl || product.catalogSceneUrl || product.views[0]?.sceneBackgroundUrl);
+  const canColorModel = Boolean(printPart && printPart.enabled !== false && hasPublishedCover && hasSceneForColorPreview && (product.model3dUrl?.trim() || product.id === 'termo-acero-inoxidable'));
   const catalogColors = product.catalogColors ?? (PRODUCT_COLOR_PALETTE.some((item) => item.color.toLowerCase() === (printPart?.defaultColor || '#cbd5e1').toLowerCase())
     ? PRODUCT_COLOR_PALETTE
     : [{ name: 'Original', color: printPart?.defaultColor || '#cbd5e1' }, ...PRODUCT_COLOR_PALETTE]);
@@ -59,6 +63,7 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
           {colorPreviewActive && printPart ? (
             <ProductCatalog3DPreview
               product={product}
+              selectedColor={previewColor || printColor}
               componentColors={{
                 ...Object.fromEntries((product.customizableParts ?? []).map((part) => [part.meshName, part.defaultColor || '#cbd5e1'])),
                 [printPart.meshName]: previewColor || printColor || printPart.defaultColor || '#cbd5e1',
@@ -155,6 +160,19 @@ export default function ProductCatalog() {
   const selectPrintColor = (product: Product, color: string) => {
     const printPart = getCatalogPrintPart(product);
     if (!printPart) return;
+    console.log('[catalog-color-preview] click', {
+      productId: product.id,
+      productName: product.name,
+      selectedColor: color,
+      meshName: printPart.meshName,
+      model3dUrl: product.model3dUrl,
+      catalogModelPlacement: product.catalogModelPlacement ?? { x: 0, y: 0, scale: 1 },
+      catalogColorPreviewCameraScale: product.catalogModelPlacement?.scale ?? 1,
+      catalogSceneUrl: product.catalogSceneUrl,
+      catalogForegroundUrl: product.catalogForegroundUrl,
+      catalogCoverUrl: product.catalogCoverUrl,
+      viewCount: product.views.length,
+    });
     setPrintColors((current) => ({ ...current, [product.id]: color }));
     setActiveColorPreviewId(product.id);
   };

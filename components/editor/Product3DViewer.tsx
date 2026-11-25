@@ -1,6 +1,6 @@
 'use client';
 
-import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Grid, OrbitControls, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
@@ -551,8 +551,10 @@ function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBou
       context.strokeStyle = safeAreaOutlineColor;
       context.lineWidth = Math.max(2, target.height / 300);
       context.setLineDash([6, 6]);
-      context.shadowColor = 'rgba(15, 23, 42, 0.95)';
-      context.shadowBlur = 8;
+      if (safeAreaOutlineColor === '#ffffff') {
+        context.shadowColor = 'rgba(15, 23, 42, 0.95)';
+        context.shadowBlur = 8;
+      }
       context.beginPath();
       if (safePolygon && safePolygon.length >= 3) {
         safePolygon.forEach((point, index) => {
@@ -679,7 +681,7 @@ async function enlivenDesignObjects(serializedObjects: any[]) {
   });
 }
 
-function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectRatio, modelUrl, meshSettings, partColors, componentColors, enabledMeshNames, adminArea, designViewSnapshots, totalViews, hideSafeAreaOverlay = false, transparentPrintSurface = false, panelUvPrint = false, printableSurfaceColor: configuredPrintableSurfaceColor, onUvAngleOffsetChange, onUvAlignmentReady }: { fabricCanvas: FabricCanvasLike; phoneCase: boolean; panoramic: boolean; printAspectRatio: number; modelUrl: string; meshSettings: MeshSettings; partColors: ProductPartColors; componentColors: ComponentColors; enabledMeshNames: string[]; adminArea?: PrintAreaBounds; designViewSnapshots?: PrintViewSnapshot[]; totalViews: number; hideSafeAreaOverlay?: boolean; transparentPrintSurface?: boolean; panelUvPrint?: boolean; printableSurfaceColor?: string; onUvAngleOffsetChange: (angle: number, direction: 1 | -1) => void; onUvAlignmentReady: () => void }) {
+function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectRatio, modelUrl, meshSettings, partColors, componentColors, enabledMeshNames, adminArea, designViewSnapshots, totalViews, hideSafeAreaOverlay = false, safeAreaGuideColor, transparentPrintSurface = false, panelUvPrint = false, printableSurfaceColor: configuredPrintableSurfaceColor, onUvAngleOffsetChange, onUvAlignmentReady }: { fabricCanvas: FabricCanvasLike; phoneCase: boolean; panoramic: boolean; printAspectRatio: number; modelUrl: string; meshSettings: MeshSettings; partColors: ProductPartColors; componentColors: ComponentColors; enabledMeshNames: string[]; adminArea?: PrintAreaBounds; designViewSnapshots?: PrintViewSnapshot[]; totalViews: number; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; transparentPrintSurface?: boolean; panelUvPrint?: boolean; printableSurfaceColor?: string; onUvAngleOffsetChange: (angle: number, direction: 1 | -1) => void; onUvAlignmentReady: () => void }) {
   const textureRef = useRef<THREE.CanvasTexture | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUpdatingTexture = useRef(false);
@@ -786,7 +788,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
                 radius: liveArea3D.radius,
                 polygon: liveArea3D.nodes ?? liveArea3D.polygon,
               } : undefined;
-              renderFullTexture360(fabricCanvas, printArea, printCanvas, panoramic, undefined, liveProjection, totalViews, printableSurfaceColor, hideSafeAreaOverlay ? 'transparent' : adminArea ? '#ffffff' : '#22c55e', transparentPrintSurface);
+              renderFullTexture360(fabricCanvas, printArea, printCanvas, panoramic, undefined, liveProjection, totalViews, printableSurfaceColor, hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface);
             } else {
               const context = printCanvas.getContext('2d');
               if (!context) return;
@@ -845,7 +847,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
                   radius: livePrintArea3D.radius,
                   polygon: livePrintArea3D.nodes ?? livePrintArea3D.polygon,
                 } : snapshot.projectionArea;
-                renderFullTexture360(fabricCanvas, isActiveSnapshot ? printArea : snapshot.area, printCanvas, panoramic, objects, activeProjection, totalViews, printableSurfaceColor, hideSafeAreaOverlay ? 'transparent' : adminArea ? '#ffffff' : '#22c55e', transparentPrintSurface);
+                renderFullTexture360(fabricCanvas, isActiveSnapshot ? printArea : snapshot.area, printCanvas, panoramic, objects, activeProjection, totalViews, printableSurfaceColor, hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface);
               }
             }
             if (textureRef.current) textureRef.current.needsUpdate = true;
@@ -1138,6 +1140,10 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
     if (!meshes.length) console.error(`[Product3DViewer] El GLB no contiene mallas: ${url}`);
   }, [gltf.scene, onSurfaceAspectChange, onUvAngleOffsetChange, onUvAlignmentReady, panoramic, panelUvPrint, preserveBaseTexture, url, viewCount]);
   const scene = useMemo(() => {
+    // La escala se calcula sobre el GLB original, antes de agregar overlays o
+    // aplicar materiales. Cambiar un color nunca debe cambiar los límites ni
+    // la normalización del modelo.
+    const sourceBounds = new THREE.Box3().setFromObject(gltf.scene);
     const clonedScene = gltf.scene.clone(true);
     const meshes: THREE.Mesh[] = [];
     clonedScene.traverse((object) => { if ((object as THREE.Mesh).isMesh) meshes.push(object as THREE.Mesh); });
@@ -1291,13 +1297,12 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
     });
     // Normaliza modelos exportados en centímetros o milímetros para que
     // entren en el encuadre del visor, conservando sus proporciones.
-    const bounds = new THREE.Box3().setFromObject(clonedScene);
-    const size = bounds.getSize(new THREE.Vector3());
+    const size = sourceBounds.getSize(new THREE.Vector3());
     const maxExtent = Math.max(size.x, size.y, size.z);
     if (maxExtent > 0) {
       const scale = 2.2 / maxExtent;
       clonedScene.scale.setScalar(scale);
-      const center = bounds.getCenter(new THREE.Vector3());
+      const center = sourceBounds.getCenter(new THREE.Vector3());
       clonedScene.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
     }
     return clonedScene;
@@ -1316,7 +1321,7 @@ class ModelLoadBoundary extends Component<{ fallback: ReactNode; children: React
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-function ProductModel({ product, fabricCanvas, meshSettings, partColors, componentColors, enabledMeshNames, adminArea, designViewSnapshots, hideSafeAreaOverlay, onUvAngleOffsetChange, onUvAlignmentReady }: { product: Product; fabricCanvas: FabricCanvasLike | null; meshSettings: MeshSettings; partColors: ProductPartColors; componentColors: ComponentColors; enabledMeshNames: string[]; adminArea?: PrintAreaBounds; designViewSnapshots?: PrintViewSnapshot[]; hideSafeAreaOverlay: boolean; onUvAngleOffsetChange: (angle: number, direction: 1 | -1) => void; onUvAlignmentReady: () => void }) {
+function ProductModel({ product, fabricCanvas, meshSettings, partColors, componentColors, enabledMeshNames, adminArea, designViewSnapshots, hideSafeAreaOverlay, safeAreaGuideColor, onUvAngleOffsetChange, onUvAlignmentReady }: { product: Product; fabricCanvas: FabricCanvasLike | null; meshSettings: MeshSettings; partColors: ProductPartColors; componentColors: ComponentColors; enabledMeshNames: string[]; adminArea?: PrintAreaBounds; designViewSnapshots?: PrintViewSnapshot[]; hideSafeAreaOverlay: boolean; safeAreaGuideColor?: string; onUvAngleOffsetChange: (angle: number, direction: 1 | -1) => void; onUvAlignmentReady: () => void }) {
   const phoneCase = /funda|iphone|phone|case/i.test(`${product.id} ${product.name}`);
   const hasPhysicalPrintSize = (product.printWidthCm ?? 0) > 0 && (product.printHeightCm ?? 0) > 0;
   const printAspect = hasPhysicalPrintSize
@@ -1358,10 +1363,10 @@ function ProductModel({ product, fabricCanvas, meshSettings, partColors, compone
     console.error('[Product3DViewer] El producto llegó al Canvas sin model3dUrl.', { productId: product.id });
     return fallback;
   }
-  return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} transparentPrintSurface={isGarmentProduct} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
+  return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} safeAreaGuideColor={safeAreaGuideColor} transparentPrintSurface={isGarmentProduct} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
 }
 
-export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean }) {
+export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, sceneForegroundUrl, sceneForegroundPlacement, sceneBackgroundFit = 'contain', sceneCanvasFullFrame = false, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false, safeAreaGuideColor, allowPreviewZoom = true }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; sceneForegroundUrl?: string; sceneForegroundPlacement?: { x: number; y: number; scale: number }; sceneBackgroundFit?: 'contain' | 'cover'; sceneCanvasFullFrame?: boolean; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; allowPreviewZoom?: boolean }) {
   const sceneFrameRef = useRef<HTMLElement | null>(null);
   const [sceneFrameSize, setSceneFrameSize] = useState({ width: 1, height: 1 });
   const [sceneBackgroundAspect, setSceneBackgroundAspect] = useState<number | null>(null);
@@ -1422,17 +1427,22 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
   const placementX = Math.min(40, Math.max(-40, Number(scene3DPlacement?.x) || 0));
   const placementY = Math.min(40, Math.max(-40, Number(scene3DPlacement?.y) || 0));
   const placementScale = Math.min(1.8, Math.max(0.5, Number(scene3DPlacement?.scale) || 1));
+  const foregroundX = Math.min(40, Math.max(-40, Number(sceneForegroundPlacement?.x) || 0));
+  const foregroundY = Math.min(40, Math.max(-40, Number(sceneForegroundPlacement?.y) || 0));
+  const foregroundScale = Math.min(1.8, Math.max(0.5, Number(sceneForegroundPlacement?.scale) || 1));
   const adminViewAngle = uvAlignment.direction * ((activeAdminViewIndex + 0.5) * 2 * Math.PI / previewViewCount) + uvAlignment.angle;
   const adminCameraDistance = 10 / placementScale;
   const adminCameraPosition: [number, number, number] = [adminCameraDistance * Math.sin(adminViewAngle), 0, adminCameraDistance * Math.cos(adminViewAngle)];
   const controlledViewIndex = Math.max(0, Math.min(viewCount - 1, activeViewIndex ?? editorViewIndex));
-  useEffect(() => {
+  useLayoutEffect(() => {
     const frame = sceneFrameRef.current;
     if (!frame || !sceneBackgroundUrl) return;
     const updateSize = () => {
       const next = { width: Math.max(1, frame.clientWidth), height: Math.max(1, frame.clientHeight) };
       setSceneFrameSize((current) => current.width === next.width && current.height === next.height ? current : next);
     };
+    // Mide sincrónicamente el marco antes de pintar. Evita inicializar el
+    // canvas panorámico a 1×1 y recalcular luego el área donde se dibuja el GLB.
     updateSize();
     const observer = new ResizeObserver(updateSize);
     observer.observe(frame);
@@ -1462,8 +1472,8 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
     position: 'absolute' as const,
     left: '50%',
     top: '50%',
-    width: `${sceneBackgroundUrl ? sceneWidthRatio * 100 : 100}%`,
-    height: `${sceneBackgroundUrl ? sceneHeightRatio * 100 : 100}%`,
+    width: `${sceneBackgroundUrl && !sceneCanvasFullFrame ? sceneWidthRatio * 100 : 100}%`,
+    height: `${sceneBackgroundUrl && !sceneCanvasFullFrame ? sceneHeightRatio * 100 : 100}%`,
     transform: `translate(-50%, -50%) translate(${placementX}%, ${placementY}%)`,
     transformOrigin: 'center',
   } : undefined;
@@ -1514,7 +1524,8 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
     <div className="max-w-xs"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-200 bg-white text-2xl shadow-sm">◈</span><h2 className="mt-4 text-sm font-semibold text-slate-800">Vista 3D no disponible para este producto</h2><p className="mt-1 text-xs leading-5 text-slate-500">Este producto aún no tiene un modelo 3D asignado.</p></div>
   </section>;
   return <section ref={sceneFrameRef} key={product.id} className={`relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-200 shadow-inner ${compact ? 'min-h-0 border-0 rounded-none shadow-none' : 'min-h-[250px]'}`} style={{ backgroundColor: VIEWER_BACKGROUND }} aria-label={`Visor 3D de ${product.name}`}>
-    {sceneBackgroundUrl && <img src={sceneBackgroundUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain" style={{ backgroundColor: VIEWER_BACKGROUND }} />}
+    {sceneBackgroundUrl && <img src={sceneBackgroundUrl} alt="" aria-hidden="true" className={`pointer-events-none absolute inset-0 z-0 h-full w-full ${sceneBackgroundFit === 'cover' ? 'object-cover' : 'object-contain'}`} style={{ backgroundColor: VIEWER_BACKGROUND }} />}
+    {sceneForegroundUrl && <img src={sceneForegroundUrl} alt="" aria-hidden="true" className={`pointer-events-none absolute left-1/2 top-1/2 z-[1] ${sceneBackgroundFit === 'cover' ? 'h-full w-full object-cover' : 'object-fill'}`} style={{ width: sceneBackgroundFit === 'cover' ? '100%' : `${sceneWidthRatio * 100}%`, height: sceneBackgroundFit === 'cover' ? '100%' : `${sceneHeightRatio * 100}%`, transform: `translate(-50%, -50%) translate(${foregroundX}%, ${foregroundY}%) scale(${foregroundScale})`, transformOrigin: 'center' }} />}
     {!compact && <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-xl border border-white/80 bg-white/75 px-3 py-2 shadow-sm backdrop-blur"><p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">{staticView ? 'Vista 3D fija' : 'Vista 3D · 360°'}</p><p className="mt-0.5 text-sm font-semibold text-slate-800">{product.name}</p><p className="mt-0.5 text-[10px] font-medium text-emerald-700">{staticView ? `${activeViewName || product.views[controlledViewIndex]?.name || 'Vista'} · ${controlledViewIndex + 1}/${viewCount}` : printArea ? `${printArea.viewName || 'Vista'} · ${viewNumber}/${viewCount} · zona segura activa` : 'Esperando zona segura…'}</p></div>}
     {!resolvedFabricCanvas && !previewMode && <p className="pointer-events-none absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-white/80 px-3 py-1.5 text-xs text-slate-500 shadow-sm">Conectando con el lienzo…</p>}
     <Canvas className={modelCanvasStyle ? 'z-0' : 'relative z-0'} style={{ ...modelCanvasStyle, visibility: isStaticViewReady ? 'visible' : 'hidden' }} shadows={{ type: THREE.PCFShadowMap }} dpr={[1, 1.5]} camera={{ position: previewMode ? adminCameraPosition : [0, 0, 10], fov: 35 }} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
@@ -1523,13 +1534,13 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
       <ambientLight intensity={1.05} />
       <directionalLight castShadow position={[3, 5, 4]} intensity={2} />
       <directionalLight position={[-4, 1, 2]} intensity={0.7} color="#c4b5fd" />
-      <ProductModel product={product} fabricCanvas={resolvedFabricCanvas} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} hideSafeAreaOverlay={hideSafeAreaOverlay} onUvAngleOffsetChange={handleUvAngleOffsetChange} onUvAlignmentReady={handleUvAlignmentReady} />
+      <ProductModel product={product} fabricCanvas={resolvedFabricCanvas} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} hideSafeAreaOverlay={hideSafeAreaOverlay} safeAreaGuideColor={safeAreaGuideColor} onUvAngleOffsetChange={handleUvAngleOffsetChange} onUvAlignmentReady={handleUvAlignmentReady} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.55, 0]} receiveShadow>
         <planeGeometry args={[200, 200]} />
         <shadowMaterial opacity={0.12} />
       </mesh>
       {!sceneBackgroundUrl && <Grid position={[0, -1.54, 0]} rotation={[0, 0, 0]} infiniteGrid cellSize={0.35} sectionSize={1.4} fadeDistance={12} fadeStrength={1.2} cellColor="#cbd5e1" sectionColor="#94a3b8" />}
-      <ZoomableOrbitControls viewIndex={previewMode ? activeAdminViewIndex : controlledViewIndex} viewCount={previewMode ? previewViewCount : viewCount} angleOffset={uvAlignment.angle} angleDirection={uvAlignment.direction} lockRotation={staticView} allowZoom={previewMode} modelScale={placementScale} viewPose={staticView ? viewPose : undefined} debugProductId={staticView ? product.id : undefined} debugViewName={staticView ? debugViewName : undefined} />
+      <ZoomableOrbitControls viewIndex={previewMode ? activeAdminViewIndex : controlledViewIndex} viewCount={previewMode ? previewViewCount : viewCount} angleOffset={uvAlignment.angle} angleDirection={uvAlignment.direction} lockRotation={staticView} allowZoom={previewMode && allowPreviewZoom} modelScale={placementScale} viewPose={staticView ? viewPose : undefined} debugProductId={staticView ? product.id : undefined} debugViewName={staticView ? debugViewName : undefined} />
     </Canvas>
     {!isStaticViewReady && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-white/20 text-xs font-semibold text-slate-600 backdrop-blur-[1px]">Preparando encuadre de la vista…</div>}
     {!staticView && !compact && <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/80 bg-white/75 px-3 py-1.5 text-[10px] font-medium text-slate-500 shadow-sm backdrop-blur">Arrastra para girar</div>}
