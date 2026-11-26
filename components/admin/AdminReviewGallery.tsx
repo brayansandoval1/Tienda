@@ -54,6 +54,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   const [items, setItems] = useState<ReviewGalleryImage[]>([]);
   const [sceneBackgrounds, setSceneBackgrounds] = useState<Record<string, string>>({});
   const [scenePlacements, setScenePlacements] = useState<Record<string, { x: number; y: number; scale: number }>>({});
+  const [sceneForegrounds, setSceneForegrounds] = useState<Record<string, string>>({});
+  const [sceneForegroundPlacements, setSceneForegroundPlacements] = useState<Record<string, { x: number; y: number; scale: number }>>({});
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({});
   const [isUploading, setIsUploading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -61,6 +63,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   const [isDirty, setIsDirty] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sceneBackgroundInputRef = useRef<HTMLInputElement>(null);
+  const sceneForegroundInputRef = useRef<HTMLInputElement>(null);
   const sceneViewerRef = useRef<HTMLDivElement>(null);
   const placementDebugRef = useRef<{
     awaitingPointerMove: boolean;
@@ -96,6 +99,14 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     }, {}));
     setScenePlacements(product.views.reduce<Record<string, { x: number; y: number; scale: number }>>((placements, view) => {
       if (view.scene3DPlacement) placements[view.id] = view.scene3DPlacement;
+      return placements;
+    }, {}));
+    setSceneForegrounds(product.views.reduce<Record<string, string>>((foregrounds, view) => {
+      if (view.sceneForegroundUrl) foregrounds[view.id] = view.sceneForegroundUrl;
+      return foregrounds;
+    }, {}));
+    setSceneForegroundPlacements(product.views.reduce<Record<string, { x: number; y: number; scale: number }>>((placements, view) => {
+      if (view.sceneForegroundPlacement) placements[view.id] = view.sceneForegroundPlacement;
       return placements;
     }, {}));
   }, [hydrated, product, masterArea]);
@@ -297,6 +308,35 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     }
   };
 
+  const handleSceneForegroundFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    setIsUploading(true);
+    setFeedback(null);
+    try {
+      const imageUrl = await compressImageFileToDataUrl(file, REVIEW_IMAGE_MAX_DIM, REVIEW_IMAGE_QUALITY, true);
+      setSceneForegrounds((current) => ({ ...current, [sceneViewId]: imageUrl }));
+      setIsDirty(true);
+    } catch {
+      setFeedback(`No se pudo procesar la capa frontal para «${activeSceneView?.name ?? 'esta vista'}».`);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const updateSceneForegroundPlacement = (patch: Partial<{ x: number; y: number; scale: number }>) => {
+    setSceneForegroundPlacements((current) => ({
+      ...current,
+      [sceneViewId]: {
+        x: patch.x ?? current[sceneViewId]?.x ?? 0,
+        y: patch.y ?? current[sceneViewId]?.y ?? 0,
+        scale: patch.scale ?? current[sceneViewId]?.scale ?? 1,
+      },
+    }));
+    setIsDirty(true);
+  };
+
   const updateItem = (id: string, patch: Partial<ReviewGalleryImage>) => {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
     setIsDirty(true);
@@ -342,6 +382,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
         ...view,
         ...(sceneBackgrounds[view.id] ? { sceneBackgroundUrl: sceneBackgrounds[view.id] } : { sceneBackgroundUrl: undefined }),
         ...(scenePlacements[view.id] ? { scene3DPlacement: scenePlacements[view.id] } : { scene3DPlacement: undefined }),
+        ...(sceneForegrounds[view.id] ? { sceneForegroundUrl: sceneForegrounds[view.id] } : { sceneForegroundUrl: undefined }),
+        ...(sceneForegroundPlacements[view.id] ? { sceneForegroundPlacement: sceneForegroundPlacements[view.id] } : { sceneForegroundPlacement: undefined }),
       })),
     });
     setIsDirty(false);
@@ -368,7 +410,12 @@ export default function AdminReviewGallery({ productId }: { productId: string })
       imageUrl.startsWith('data:') ? `${imageUrl.slice(0, 24)}… (base64)` : imageUrl,
     ])),
     scene3DPlacements: scenePlacements,
-  }), [productId, masterArea, masterViewId, legacyMasterViewId, items, sceneBackgrounds, scenePlacements]);
+    sceneForegrounds: Object.fromEntries(Object.entries(sceneForegrounds).map(([viewId, imageUrl]) => [
+      viewId,
+      imageUrl.startsWith('data:') ? `${imageUrl.slice(0, 24)}… (base64)` : imageUrl,
+    ])),
+    sceneForegroundPlacements,
+  }), [productId, masterArea, masterViewId, legacyMasterViewId, items, sceneBackgrounds, scenePlacements, sceneForegrounds, sceneForegroundPlacements]);
 
   // --- Render ----------------------------------------------------------------
 
@@ -603,6 +650,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                     activeViewName={activeSceneView?.name || activeSceneView?.label}
                     sceneBackgroundUrl={sceneBackgrounds[sceneViewId]}
                     scene3DPlacement={activeScenePlacement}
+                    sceneForegroundUrl={sceneForegrounds[sceneViewId]}
+                    sceneForegroundPlacement={sceneForegroundPlacements[sceneViewId] ?? { x: 0, y: 0, scale: 1 }}
                     staticView
                   />
                 ) : (
@@ -640,6 +689,36 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                   </label>
                 ))}
                 <button type="button" onClick={() => updateScenePlacement(DEFAULT_SCENE_3D_PLACEMENT)} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">Restablecer posición y tamaño</button>
+                <div className="border-t border-slate-100 pt-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-semibold text-slate-800">Capa frontal fija</h4>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Sube un PNG/WebP transparente (por ejemplo, dedos). Quedará delante del modelo y no girará con él.</p>
+                    </div>
+                    <input ref={sceneForegroundInputRef} type="file" accept="image/png,image/webp" className="sr-only" onChange={handleSceneForegroundFile} />
+                    <button type="button" onClick={() => sceneForegroundInputRef.current?.click()} disabled={isUploading} className="shrink-0 rounded-lg border border-sky-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50">
+                      {sceneForegrounds[sceneViewId] ? 'Cambiar capa' : 'Subir PNG'}
+                    </button>
+                  </div>
+                  {sceneForegrounds[sceneViewId] && <div className="mt-3 flex items-center gap-3">
+                    <img src={sceneForegrounds[sceneViewId]} alt="Capa frontal transparente" className="h-16 w-24 rounded-lg border border-slate-200 bg-[linear-gradient(45deg,#e2e8f0_25%,transparent_25%,transparent_75%,#e2e8f0_75%),linear-gradient(45deg,#e2e8f0_25%,white_25%,white_75%,#e2e8f0_75%)] [background-position:0_0,8px_8px] [background-size:16px_16px] object-contain" />
+                    <button type="button" onClick={() => { setSceneForegrounds((current) => { const next = { ...current }; delete next[sceneViewId]; return next; }); setIsDirty(true); }} className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50">Quitar</button>
+                  </div>}
+                  {sceneForegrounds[sceneViewId] && <div className="mt-3 space-y-3">
+                    {([
+                      ['x', 'Horizontal', -40, 40, 1, '%'],
+                      ['y', 'Vertical', -40, 40, 1, '%'],
+                      ['scale', 'Tamaño', 0.5, 1.8, 0.05, '×'],
+                    ] as const).map(([key, label, min, max, step, suffix]) => {
+                      const placement = sceneForegroundPlacements[sceneViewId] ?? DEFAULT_SCENE_3D_PLACEMENT;
+                      return <label key={key} className="block text-[11px] font-semibold text-slate-600">
+                        <span className="mb-1 flex items-center justify-between">Capa · {label}<span className="font-mono text-slate-500">{key === 'scale' ? placement[key].toFixed(2) : placement[key]}{suffix}</span></span>
+                        <input type="range" min={min} max={max} step={step} value={placement[key]} onChange={(event) => updateSceneForegroundPlacement({ [key]: Number(event.target.value) })} className="w-full accent-sky-600" aria-label={`${label} de la capa frontal`} />
+                      </label>;
+                    })}
+                    <button type="button" onClick={() => updateSceneForegroundPlacement(DEFAULT_SCENE_3D_PLACEMENT)} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">Restablecer capa</button>
+                  </div>}
+                </div>
               </div>
             </div>
           </div>

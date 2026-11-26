@@ -11,6 +11,7 @@ export async function compressImageFileToDataUrl(
   file: File,
   maxDim = 800,
   quality = 0.85,
+  preserveTransparency = false,
 ): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -41,15 +42,18 @@ export async function compressImageFileToDataUrl(
     const context = canvas.getContext('2d');
     if (!context) return dataUrl;
 
-    // JPEG no soporta transparencia: fondo blanco para que no salga negro.
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, width, height);
+    // Las capas frontales deben conservar el alfa para que dedos/manos puedan
+    // quedar por encima del modelo sin cubrir el fondo completo.
+    if (!preserveTransparency) {
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, width, height);
+    }
     context.drawImage(image, 0, 0, width, height);
 
     // WebP conserva el canal alfa y comprime mucho mejor que PNG.
     const webp = canvas.toDataURL('image/webp', quality);
     if (webp.startsWith('data:image/webp')) return webp;
-    return canvas.toDataURL('image/jpeg', quality);
+    return preserveTransparency ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality);
   } catch {
     // Si el navegador no puede procesar la imagen, se guarda el original.
     return dataUrl;

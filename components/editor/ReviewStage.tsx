@@ -387,6 +387,8 @@ export default function ReviewStage({ product, componentColors = {}, enabledMesh
                     activeViewName={view?.name || view?.label || target.label}
                     sceneBackgroundUrl={view?.sceneBackgroundUrl}
                     scene3DPlacement={view?.scene3DPlacement ?? { x: 0, y: 0, scale: 1 }}
+                    sceneForegroundUrl={view?.sceneForegroundUrl}
+                    sceneForegroundPlacement={view?.sceneForegroundPlacement ?? { x: 0, y: 0, scale: 1 }}
                     staticView
                     compact
                   />
@@ -450,6 +452,8 @@ export default function ReviewStage({ product, componentColors = {}, enabledMesh
                 activeViewName={activeTargetView?.name || activeTargetView?.label || activeTarget.label}
                 sceneBackgroundUrl={activeTargetView?.sceneBackgroundUrl}
                 scene3DPlacement={activeTargetView?.scene3DPlacement ?? { x: 0, y: 0, scale: 1 }}
+                sceneForegroundUrl={activeTargetView?.sceneForegroundUrl}
+                sceneForegroundPlacement={activeTargetView?.sceneForegroundPlacement ?? { x: 0, y: 0, scale: 1 }}
                 staticView
               />
             </div>

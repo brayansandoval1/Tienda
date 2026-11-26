@@ -168,7 +168,7 @@ function WebGLDiagnostics() {
   return null;
 }
 
-function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, angleDirection = 1, lockRotation = false, allowZoom = false, modelScale = 1, viewPose, debugProductId, debugViewName }: { viewIndex?: number; viewCount?: number; angleOffset?: number; angleDirection?: 1 | -1; lockRotation?: boolean; allowZoom?: boolean; modelScale?: number; viewPose?: Draft3DViewPose; debugProductId?: string; debugViewName?: string }) {
+function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, angleDirection = 1, lockRotation = false, allowZoom = false, modelScale = 1, onZoomChange, viewPose, debugProductId, debugViewName }: { viewIndex?: number; viewCount?: number; angleOffset?: number; angleDirection?: 1 | -1; lockRotation?: boolean; allowZoom?: boolean; modelScale?: number; onZoomChange?: (scale: number) => void; viewPose?: Draft3DViewPose; debugProductId?: string; debugViewName?: string }) {
   const { camera } = useThree();
   const controlsRef = useRef<any>(null);
   const baseDistance = 5;
@@ -250,7 +250,16 @@ function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, 
     enableZoom={allowZoom}
     enableDamping={!lockRotation}
     dampingFactor={0.08}
-    onEnd={() => { if (!lockRotation) window.dispatchEvent(new Event('editor:flush-draft')); }}
+    onEnd={() => {
+      if (allowZoom && onZoomChange && controlsRef.current) {
+        const distance = camera.position.distanceTo(controlsRef.current.target);
+        if (distance > 0) {
+          const rawScale = Math.max(0.5, Math.min(1.8, maxDistance / distance));
+          onZoomChange(Math.round(rawScale / 0.05) * 0.05);
+        }
+      }
+      if (!lockRotation) window.dispatchEvent(new Event('editor:flush-draft'));
+    }}
     minDistance={allowZoom ? 2.5 / Math.max(0.5, modelScale) : maxDistance / Math.max(0.5, modelScale)}
     maxDistance={allowZoom ? 18 / Math.max(0.5, modelScale) : maxDistance / Math.max(0.5, modelScale)}
     minPolarAngle={Math.PI / 3.2}
@@ -1366,7 +1375,7 @@ function ProductModel({ product, fabricCanvas, meshSettings, partColors, compone
   return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} safeAreaGuideColor={safeAreaGuideColor} transparentPrintSurface={isGarmentProduct} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
 }
 
-export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, sceneForegroundUrl, sceneForegroundPlacement, sceneBackgroundFit = 'contain', sceneCanvasFullFrame = false, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false, safeAreaGuideColor, allowPreviewZoom = true }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; sceneForegroundUrl?: string; sceneForegroundPlacement?: { x: number; y: number; scale: number }; sceneBackgroundFit?: 'contain' | 'cover'; sceneCanvasFullFrame?: boolean; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; allowPreviewZoom?: boolean }) {
+export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, sceneForegroundUrl, sceneForegroundPlacement, sceneBackgroundFit = 'contain', sceneCanvasFullFrame = false, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false, safeAreaGuideColor, allowPreviewZoom = true, onPreviewZoomChange }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; sceneForegroundUrl?: string; sceneForegroundPlacement?: { x: number; y: number; scale: number }; sceneBackgroundFit?: 'contain' | 'cover'; sceneCanvasFullFrame?: boolean; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; allowPreviewZoom?: boolean; onPreviewZoomChange?: (scale: number) => void }) {
   const sceneFrameRef = useRef<HTMLElement | null>(null);
   const [sceneFrameSize, setSceneFrameSize] = useState({ width: 1, height: 1 });
   const [sceneBackgroundAspect, setSceneBackgroundAspect] = useState<number | null>(null);
@@ -1540,7 +1549,7 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
         <shadowMaterial opacity={0.12} />
       </mesh>
       {!sceneBackgroundUrl && <Grid position={[0, -1.54, 0]} rotation={[0, 0, 0]} infiniteGrid cellSize={0.35} sectionSize={1.4} fadeDistance={12} fadeStrength={1.2} cellColor="#cbd5e1" sectionColor="#94a3b8" />}
-      <ZoomableOrbitControls viewIndex={previewMode ? activeAdminViewIndex : controlledViewIndex} viewCount={previewMode ? previewViewCount : viewCount} angleOffset={uvAlignment.angle} angleDirection={uvAlignment.direction} lockRotation={staticView} allowZoom={previewMode && allowPreviewZoom} modelScale={placementScale} viewPose={staticView ? viewPose : undefined} debugProductId={staticView ? product.id : undefined} debugViewName={staticView ? debugViewName : undefined} />
+      <ZoomableOrbitControls viewIndex={previewMode ? activeAdminViewIndex : controlledViewIndex} viewCount={previewMode ? previewViewCount : viewCount} angleOffset={uvAlignment.angle} angleDirection={uvAlignment.direction} lockRotation={staticView} allowZoom={previewMode && allowPreviewZoom} modelScale={placementScale} onZoomChange={onPreviewZoomChange} viewPose={staticView ? viewPose : undefined} debugProductId={staticView ? product.id : undefined} debugViewName={staticView ? debugViewName : undefined} />
     </Canvas>
     {!isStaticViewReady && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-white/20 text-xs font-semibold text-slate-600 backdrop-blur-[1px]">Preparando encuadre de la vista…</div>}
     {!staticView && !compact && <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/80 bg-white/75 px-3 py-1.5 text-[10px] font-medium text-slate-500 shadow-sm backdrop-blur">Arrastra para girar</div>}

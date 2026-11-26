@@ -119,6 +119,10 @@ export interface ProductView {
   sceneBackgroundUrl?: string;
   /** Posición y escala del modelo 3D sobre el fondo ambiental de esta vista. */
   scene3DPlacement?: { x: number; y: number; scale: number };
+  /** Capa transparente fija delante del modelo en la composición de Revisar. */
+  sceneForegroundUrl?: string;
+  /** Posición y escala de la capa frontal de la escena de Revisar. */
+  sceneForegroundPlacement?: { x: number; y: number; scale: number };
   /** Variantes visuales del mismo producto para esta vista. */
   colorVariants?: ColorVariant[];
   /** Capa opcional para composiciones de mockup más complejas. */
