@@ -175,7 +175,7 @@ export default function ProductCatalog3DPreview({ product, componentColors, enab
     viewCount: product.views.length,
   };
 
-  return <div ref={previewRef} className="absolute inset-0 overflow-hidden">{frameReady && <div className="absolute left-1/2 top-1/2" style={{ width: viewerWidth, height: viewerHeight, transform: 'translate(-50%, -50%)' }}><Product3DViewer
+  return <div ref={previewRef} className="absolute inset-0 overflow-hidden"><div className="absolute inset-0 transition-transform duration-700 group-hover:scale-[1.035]">{frameReady && <div className="absolute left-1/2 top-1/2" style={{ width: viewerWidth, height: viewerHeight, transform: 'translate(-50%, -50%)' }}><Product3DViewer
     product={product}
     componentColors={componentColors}
     enabledMeshNames={enabledMeshNames}
@@ -201,5 +201,5 @@ export default function ProductCatalog3DPreview({ product, componentColors, enab
     compact
     safeAreaGuideColor="rgba(255,255,255,0.08)"
     allowPreviewZoom={false}
-  /></div>}</div>;
+  /></div>}</div></div>;
 }

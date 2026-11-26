@@ -254,14 +254,19 @@ function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, 
       if (allowZoom && onZoomChange && controlsRef.current) {
         const distance = camera.position.distanceTo(controlsRef.current.target);
         if (distance > 0) {
-          const rawScale = Math.max(0.5, Math.min(1.8, maxDistance / distance));
-          onZoomChange(Math.round(rawScale / 0.05) * 0.05);
+          const rawScale = Math.max(0.5, Math.min(4, maxDistance / distance));
+          // Guarda la escala real del zoom con precisión suficiente para que
+          // la cámara no salte al encuadre anterior al soltar el control.
+          onZoomChange(Number(rawScale.toFixed(3)));
         }
       }
       if (!lockRotation) window.dispatchEvent(new Event('editor:flush-draft'));
     }}
-    minDistance={allowZoom ? 2.5 / Math.max(0.5, modelScale) : maxDistance / Math.max(0.5, modelScale)}
-    maxDistance={allowZoom ? 18 / Math.max(0.5, modelScale) : maxDistance / Math.max(0.5, modelScale)}
+    // Estos límites corresponden directamente a las escalas persistidas:
+    // distancia = maxDistance / escala. Si también se dividían por modelScale,
+    // el zoom permitía alejarse de ese rango y luego la cámara encogía el modelo.
+    minDistance={allowZoom ? maxDistance / 4 : maxDistance / Math.max(0.5, modelScale)}
+    maxDistance={allowZoom ? maxDistance / 0.5 : maxDistance / Math.max(0.5, modelScale)}
     minPolarAngle={Math.PI / 3.2}
     maxPolarAngle={Math.PI / 1.7}
     onChange={syncZoomFromOrbit}
@@ -1435,7 +1440,7 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
   }, [viewCount]);
   const placementX = Math.min(40, Math.max(-40, Number(scene3DPlacement?.x) || 0));
   const placementY = Math.min(40, Math.max(-40, Number(scene3DPlacement?.y) || 0));
-  const placementScale = Math.min(1.8, Math.max(0.5, Number(scene3DPlacement?.scale) || 1));
+  const placementScale = Math.min(4, Math.max(0.5, Number(scene3DPlacement?.scale) || 1));
   const foregroundX = Math.min(40, Math.max(-40, Number(sceneForegroundPlacement?.x) || 0));
   const foregroundY = Math.min(40, Math.max(-40, Number(sceneForegroundPlacement?.y) || 0));
   const foregroundScale = Math.min(1.8, Math.max(0.5, Number(sceneForegroundPlacement?.scale) || 1));
