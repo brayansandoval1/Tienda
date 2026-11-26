@@ -22,6 +22,7 @@ import {
 const REVIEW_IMAGE_MAX_DIM = 1000;
 const REVIEW_IMAGE_QUALITY = 0.82;
 const DEFAULT_SCENE_3D_PLACEMENT = { x: 0, y: 0, scale: 1 };
+const DEFAULT_SCENE_LIGHTING = { ambient: 1.05, key: 2, fill: 0.7, shadow: 0.12, softness: 4, azimuth: 37, height: 5 };
 const Product3DViewer = dynamic(() => import('@/components/editor/Product3DViewer'), { ssr: false });
 
 /**
@@ -56,6 +57,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   const [scenePlacements, setScenePlacements] = useState<Record<string, { x: number; y: number; scale: number }>>({});
   const [sceneForegrounds, setSceneForegrounds] = useState<Record<string, string>>({});
   const [sceneForegroundPlacements, setSceneForegroundPlacements] = useState<Record<string, { x: number; y: number; scale: number }>>({});
+  const [sceneLightings, setSceneLightings] = useState<Record<string, typeof DEFAULT_SCENE_LIGHTING>>({});
+  const [sceneCameraOffsets, setSceneCameraOffsets] = useState<Record<string, number>>({});
   const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({});
   const [isUploading, setIsUploading] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -109,6 +112,14 @@ export default function AdminReviewGallery({ productId }: { productId: string })
       if (view.sceneForegroundPlacement) placements[view.id] = view.sceneForegroundPlacement;
       return placements;
     }, {}));
+    setSceneLightings(product.views.reduce<Record<string, typeof DEFAULT_SCENE_LIGHTING>>((lightings, view) => {
+      if (view.sceneLighting) lightings[view.id] = { ...DEFAULT_SCENE_LIGHTING, ...view.sceneLighting };
+      return lightings;
+    }, {}));
+    setSceneCameraOffsets(product.views.reduce<Record<string, number>>((offsets, view) => {
+      if (Number.isFinite(view.sceneCameraOffset)) offsets[view.id] = view.sceneCameraOffset!;
+      return offsets;
+    }, {}));
   }, [hydrated, product, masterArea]);
 
   const activeMasterView = useMemo(
@@ -126,6 +137,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     [activeSceneView, product?.canvasWidth, product?.canvasHeight],
   );
   const activeScenePlacement = scenePlacements[sceneViewId] ?? DEFAULT_SCENE_3D_PLACEMENT;
+  const activeSceneLighting = sceneLightings[sceneViewId] ?? DEFAULT_SCENE_LIGHTING;
   const activeSceneViewIndex = Math.max(0, product?.views.findIndex((view) => view.id === sceneViewId) ?? 0);
   latestPlacementRef.current = { viewId: sceneViewId, placement: activeScenePlacement };
   useEffect(() => {
@@ -336,6 +348,17 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     }));
     setIsDirty(true);
   };
+  const updateSceneLighting = (patch: Partial<typeof DEFAULT_SCENE_LIGHTING>) => {
+    setSceneLightings((current) => ({
+      ...current,
+      [sceneViewId]: { ...DEFAULT_SCENE_LIGHTING, ...current[sceneViewId], ...patch },
+    }));
+    setIsDirty(true);
+  };
+  const updateSceneCameraOffset = (value: number) => {
+    setSceneCameraOffsets((current) => ({ ...current, [sceneViewId]: value }));
+    setIsDirty(true);
+  };
 
   const updateItem = (id: string, patch: Partial<ReviewGalleryImage>) => {
     setItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -384,6 +407,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
         ...(scenePlacements[view.id] ? { scene3DPlacement: scenePlacements[view.id] } : { scene3DPlacement: undefined }),
         ...(sceneForegrounds[view.id] ? { sceneForegroundUrl: sceneForegrounds[view.id] } : { sceneForegroundUrl: undefined }),
         ...(sceneForegroundPlacements[view.id] ? { sceneForegroundPlacement: sceneForegroundPlacements[view.id] } : { sceneForegroundPlacement: undefined }),
+        ...(sceneLightings[view.id] ? { sceneLighting: sceneLightings[view.id] } : { sceneLighting: undefined }),
+        ...(Number.isFinite(sceneCameraOffsets[view.id]) ? { sceneCameraOffset: sceneCameraOffsets[view.id] } : { sceneCameraOffset: undefined }),
       })),
     });
     setIsDirty(false);
@@ -415,7 +440,9 @@ export default function AdminReviewGallery({ productId }: { productId: string })
       imageUrl.startsWith('data:') ? `${imageUrl.slice(0, 24)}… (base64)` : imageUrl,
     ])),
     sceneForegroundPlacements,
-  }), [productId, masterArea, masterViewId, legacyMasterViewId, items, sceneBackgrounds, scenePlacements, sceneForegrounds, sceneForegroundPlacements]);
+    sceneLightings,
+    sceneCameraOffsets,
+  }), [productId, masterArea, masterViewId, legacyMasterViewId, items, sceneBackgrounds, scenePlacements, sceneForegrounds, sceneForegroundPlacements, sceneLightings, sceneCameraOffsets]);
 
   // --- Render ----------------------------------------------------------------
 
@@ -652,6 +679,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                     scene3DPlacement={activeScenePlacement}
                     sceneForegroundUrl={sceneForegrounds[sceneViewId]}
                     sceneForegroundPlacement={sceneForegroundPlacements[sceneViewId] ?? { x: 0, y: 0, scale: 1 }}
+                    sceneLighting={activeSceneLighting}
+                    sceneCameraOffset={sceneCameraOffsets[sceneViewId] ?? 0}
                     staticView
                   />
                 ) : (
@@ -688,6 +717,29 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                     />
                   </label>
                 ))}
+                <div className="border-t border-slate-100 pt-4">
+                  <h4 className="text-xs font-semibold text-slate-800">Integrar luz y sombra</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Ajusta la luz del modelo para acercarla a la iluminación del fondo. Los cambios se guardan por vista.</p>
+                  <label className="mt-3 block text-[11px] font-semibold text-slate-600">
+                    <span className="mb-1 flex items-center justify-between">Ángulo de cámara para perspectiva<span className="font-mono text-slate-500">{(sceneCameraOffsets[sceneViewId] ?? 0).toFixed(0)}°</span></span>
+                    <input type="range" min={-30} max={30} step={1} value={sceneCameraOffsets[sceneViewId] ?? 0} onChange={(event) => updateSceneCameraOffset(Number(event.target.value))} className="w-full accent-indigo-600" aria-label="Ángulo de cámara para perspectiva" />
+                  </label>
+                  {([
+                    ['ambient', 'Luz ambiental', 0, 2, 0.05],
+                    ['key', 'Luz principal', 0, 3, 0.05],
+                    ['fill', 'Luz de relleno', 0, 2, 0.05],
+                    ['shadow', 'Intensidad de sombra', 0, 0.5, 0.01],
+                    ['softness', 'Suavidad de sombra', 1, 12, 0.5],
+                    ['azimuth', 'Dirección horizontal', -180, 180, 1],
+                    ['height', 'Altura de la luz', 1, 10, 0.25],
+                  ] as const).map(([key, label, min, max, step]) => (
+                    <label key={key} className="mt-3 block text-[11px] font-semibold text-slate-600">
+                      <span className="mb-1 flex items-center justify-between">{label}<span className="font-mono text-slate-500">{activeSceneLighting[key].toFixed(key === 'softness' || key === 'height' ? 1 : 2)}</span></span>
+                      <input type="range" min={min} max={max} step={step} value={activeSceneLighting[key]} onChange={(event) => updateSceneLighting({ [key]: Number(event.target.value) })} className="w-full accent-amber-500" aria-label={label} />
+                    </label>
+                  ))}
+                  <button type="button" onClick={() => updateSceneLighting(DEFAULT_SCENE_LIGHTING)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">Restablecer iluminación</button>
+                </div>
                 <button type="button" onClick={() => updateScenePlacement(DEFAULT_SCENE_3D_PLACEMENT)} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">Restablecer posición y tamaño</button>
                 <div className="border-t border-slate-100 pt-4">
                   <div className="flex items-start justify-between gap-2">

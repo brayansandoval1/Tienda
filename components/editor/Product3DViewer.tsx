@@ -168,7 +168,7 @@ function WebGLDiagnostics() {
   return null;
 }
 
-function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, angleDirection = 1, lockRotation = false, allowZoom = false, modelScale = 1, onZoomChange, viewPose, debugProductId, debugViewName }: { viewIndex?: number; viewCount?: number; angleOffset?: number; angleDirection?: 1 | -1; lockRotation?: boolean; allowZoom?: boolean; modelScale?: number; onZoomChange?: (scale: number) => void; viewPose?: Draft3DViewPose; debugProductId?: string; debugViewName?: string }) {
+function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, cameraOffset = 0, angleDirection = 1, lockRotation = false, allowZoom = false, modelScale = 1, onZoomChange, viewPose, debugProductId, debugViewName }: { viewIndex?: number; viewCount?: number; angleOffset?: number; cameraOffset?: number; angleDirection?: 1 | -1; lockRotation?: boolean; allowZoom?: boolean; modelScale?: number; onZoomChange?: (scale: number) => void; viewPose?: Draft3DViewPose; debugProductId?: string; debugViewName?: string }) {
   const { camera } = useThree();
   const controlsRef = useRef<any>(null);
   const baseDistance = 5;
@@ -185,7 +185,7 @@ function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, 
       const spherical = new THREE.Spherical().setFromVector3(direction);
       const count = Math.max(1, Math.floor(viewCount));
       const normalizedIndex = Math.max(0, Math.min(count - 1, Math.floor(index)));
-      spherical.theta = angleDirection * ((normalizedIndex + 0.5) * 2 * Math.PI / count) + angleOffset;
+      spherical.theta = angleDirection * ((normalizedIndex + 0.5) * 2 * Math.PI / count) + angleOffset + cameraOffset;
       spherical.radius = maxDistance / Math.max(0.5, modelScale);
       camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
       camera.lookAt(controls.target);
@@ -193,7 +193,7 @@ function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, 
     };
     window.addEventListener('editor:view-changed', handleViewChanged);
     return () => window.removeEventListener('editor:view-changed', handleViewChanged);
-  }, [angleDirection, angleOffset, camera, maxDistance, modelScale, viewCount]);
+  }, [angleDirection, angleOffset, camera, cameraOffset, maxDistance, modelScale, viewCount]);
 
   useEffect(() => {
     const controls = controlsRef.current;
@@ -202,7 +202,7 @@ function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, 
     const spherical = new THREE.Spherical().setFromVector3(direction);
     const count = Math.max(1, Math.floor(viewCount));
     const normalizedIndex = Math.max(0, Math.min(count - 1, Math.floor(viewIndex)));
-      spherical.theta = viewPose?.theta ?? (angleDirection * ((normalizedIndex + 0.5) * 2 * Math.PI / count) + angleOffset);
+      spherical.theta = (viewPose?.theta ?? (angleDirection * ((normalizedIndex + 0.5) * 2 * Math.PI / count) + angleOffset)) + cameraOffset;
       spherical.phi = viewPose?.phi ?? spherical.phi;
       spherical.radius = maxDistance / Math.max(0.5, modelScale);
     camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
@@ -220,7 +220,7 @@ function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, 
         cameraPosition: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
       });
     }
-  }, [angleDirection, angleOffset, camera, debugProductId, debugViewName, maxDistance, modelScale, viewCount, viewIndex, viewPose]);
+  }, [angleDirection, angleOffset, camera, cameraOffset, debugProductId, debugViewName, maxDistance, modelScale, viewCount, viewIndex, viewPose]);
 
   const syncZoomFromOrbit = () => {
     const controls = controlsRef.current;
@@ -1375,7 +1375,7 @@ function ProductModel({ product, fabricCanvas, meshSettings, partColors, compone
   return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} safeAreaGuideColor={safeAreaGuideColor} transparentPrintSurface={isGarmentProduct} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
 }
 
-export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, sceneForegroundUrl, sceneForegroundPlacement, sceneBackgroundFit = 'contain', sceneCanvasFullFrame = false, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false, safeAreaGuideColor, allowPreviewZoom = true, onPreviewZoomChange }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; sceneForegroundUrl?: string; sceneForegroundPlacement?: { x: number; y: number; scale: number }; sceneBackgroundFit?: 'contain' | 'cover'; sceneCanvasFullFrame?: boolean; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; allowPreviewZoom?: boolean; onPreviewZoomChange?: (scale: number) => void }) {
+export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, sceneForegroundUrl, sceneForegroundPlacement, sceneLighting, sceneCameraOffset = 0, sceneBackgroundFit = 'contain', sceneCanvasFullFrame = false, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false, safeAreaGuideColor, allowPreviewZoom = true, onPreviewZoomChange }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; sceneForegroundUrl?: string; sceneForegroundPlacement?: { x: number; y: number; scale: number }; sceneLighting?: { ambient: number; key: number; fill: number; shadow: number; softness: number; azimuth: number; height: number }; sceneCameraOffset?: number; sceneBackgroundFit?: 'contain' | 'cover'; sceneCanvasFullFrame?: boolean; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; allowPreviewZoom?: boolean; onPreviewZoomChange?: (scale: number) => void }) {
   const sceneFrameRef = useRef<HTMLElement | null>(null);
   const [sceneFrameSize, setSceneFrameSize] = useState({ width: 1, height: 1 });
   const [sceneBackgroundAspect, setSceneBackgroundAspect] = useState<number | null>(null);
@@ -1439,7 +1439,19 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
   const foregroundX = Math.min(40, Math.max(-40, Number(sceneForegroundPlacement?.x) || 0));
   const foregroundY = Math.min(40, Math.max(-40, Number(sceneForegroundPlacement?.y) || 0));
   const foregroundScale = Math.min(1.8, Math.max(0.5, Number(sceneForegroundPlacement?.scale) || 1));
-  const adminViewAngle = uvAlignment.direction * ((activeAdminViewIndex + 0.5) * 2 * Math.PI / previewViewCount) + uvAlignment.angle;
+  const lighting = {
+    ambient: Math.min(2, Math.max(0, Number(sceneLighting?.ambient ?? 1.05))),
+    key: Math.min(3, Math.max(0, Number(sceneLighting?.key ?? 2))),
+    fill: Math.min(2, Math.max(0, Number(sceneLighting?.fill ?? 0.7))),
+    shadow: Math.min(0.5, Math.max(0, Number(sceneLighting?.shadow ?? 0.12))),
+    softness: Math.min(12, Math.max(1, Number(sceneLighting?.softness ?? 4))),
+    azimuth: Math.min(180, Math.max(-180, Number(sceneLighting?.azimuth ?? 37))),
+    height: Math.min(10, Math.max(1, Number(sceneLighting?.height ?? 5))),
+  };
+  const lightAzimuth = lighting.azimuth * Math.PI / 180;
+  const keyLightPosition: [number, number, number] = [Math.sin(lightAzimuth) * 5, lighting.height, Math.cos(lightAzimuth) * 5];
+  const cameraOffsetRadians = Math.min(30, Math.max(-30, Number(sceneCameraOffset) || 0)) * Math.PI / 180;
+  const adminViewAngle = uvAlignment.direction * ((activeAdminViewIndex + 0.5) * 2 * Math.PI / previewViewCount) + uvAlignment.angle + cameraOffsetRadians;
   const adminCameraDistance = 10 / placementScale;
   const adminCameraPosition: [number, number, number] = [adminCameraDistance * Math.sin(adminViewAngle), 0, adminCameraDistance * Math.cos(adminViewAngle)];
   const controlledViewIndex = Math.max(0, Math.min(viewCount - 1, activeViewIndex ?? editorViewIndex));
@@ -1537,19 +1549,19 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
     {sceneForegroundUrl && <img src={sceneForegroundUrl} alt="" aria-hidden="true" className={`pointer-events-none absolute left-1/2 top-1/2 z-[1] ${sceneBackgroundFit === 'cover' ? 'h-full w-full object-cover' : 'object-fill'}`} style={{ width: sceneBackgroundFit === 'cover' ? '100%' : `${sceneWidthRatio * 100}%`, height: sceneBackgroundFit === 'cover' ? '100%' : `${sceneHeightRatio * 100}%`, transform: `translate(-50%, -50%) translate(${foregroundX}%, ${foregroundY}%) scale(${foregroundScale})`, transformOrigin: 'center' }} />}
     {!compact && <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-xl border border-white/80 bg-white/75 px-3 py-2 shadow-sm backdrop-blur"><p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">{staticView ? 'Vista 3D fija' : 'Vista 3D · 360°'}</p><p className="mt-0.5 text-sm font-semibold text-slate-800">{product.name}</p><p className="mt-0.5 text-[10px] font-medium text-emerald-700">{staticView ? `${activeViewName || product.views[controlledViewIndex]?.name || 'Vista'} · ${controlledViewIndex + 1}/${viewCount}` : printArea ? `${printArea.viewName || 'Vista'} · ${viewNumber}/${viewCount} · zona segura activa` : 'Esperando zona segura…'}</p></div>}
     {!resolvedFabricCanvas && !previewMode && <p className="pointer-events-none absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-white/80 px-3 py-1.5 text-xs text-slate-500 shadow-sm">Conectando con el lienzo…</p>}
-    <Canvas className={modelCanvasStyle ? 'z-0' : 'relative z-0'} style={{ ...modelCanvasStyle, visibility: isStaticViewReady ? 'visible' : 'hidden' }} shadows={{ type: THREE.PCFShadowMap }} dpr={[1, 1.5]} camera={{ position: previewMode ? adminCameraPosition : [0, 0, 10], fov: 35 }} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
+    <Canvas className={modelCanvasStyle ? 'z-0' : 'relative z-0'} style={{ ...modelCanvasStyle, visibility: isStaticViewReady ? 'visible' : 'hidden' }} shadows={{ type: THREE.PCFSoftShadowMap }} dpr={[1, 1.5]} camera={{ position: previewMode ? adminCameraPosition : [0, 0, 10], fov: 35 }} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
       <WebGLDiagnostics />
       {!sceneBackgroundUrl && <color attach="background" args={[VIEWER_BACKGROUND]} />}
-      <ambientLight intensity={1.05} />
-      <directionalLight castShadow position={[3, 5, 4]} intensity={2} />
-      <directionalLight position={[-4, 1, 2]} intensity={0.7} color="#c4b5fd" />
+      <ambientLight intensity={lighting.ambient} />
+      <directionalLight castShadow position={keyLightPosition} intensity={lighting.key} shadow-radius={lighting.softness} shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
+      <directionalLight position={[-4, 1, 2]} intensity={lighting.fill} color="#c4b5fd" />
       <ProductModel product={product} fabricCanvas={resolvedFabricCanvas} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} hideSafeAreaOverlay={hideSafeAreaOverlay} safeAreaGuideColor={safeAreaGuideColor} onUvAngleOffsetChange={handleUvAngleOffsetChange} onUvAlignmentReady={handleUvAlignmentReady} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.55, 0]} receiveShadow>
         <planeGeometry args={[200, 200]} />
-        <shadowMaterial opacity={0.12} />
+        <shadowMaterial opacity={lighting.shadow} />
       </mesh>
       {!sceneBackgroundUrl && <Grid position={[0, -1.54, 0]} rotation={[0, 0, 0]} infiniteGrid cellSize={0.35} sectionSize={1.4} fadeDistance={12} fadeStrength={1.2} cellColor="#cbd5e1" sectionColor="#94a3b8" />}
-      <ZoomableOrbitControls viewIndex={previewMode ? activeAdminViewIndex : controlledViewIndex} viewCount={previewMode ? previewViewCount : viewCount} angleOffset={uvAlignment.angle} angleDirection={uvAlignment.direction} lockRotation={staticView} allowZoom={previewMode && allowPreviewZoom} modelScale={placementScale} onZoomChange={onPreviewZoomChange} viewPose={staticView ? viewPose : undefined} debugProductId={staticView ? product.id : undefined} debugViewName={staticView ? debugViewName : undefined} />
+      <ZoomableOrbitControls viewIndex={previewMode ? activeAdminViewIndex : controlledViewIndex} viewCount={previewMode ? previewViewCount : viewCount} angleOffset={uvAlignment.angle} cameraOffset={cameraOffsetRadians} angleDirection={uvAlignment.direction} lockRotation={staticView} allowZoom={previewMode && allowPreviewZoom} modelScale={placementScale} onZoomChange={onPreviewZoomChange} viewPose={staticView ? viewPose : undefined} debugProductId={staticView ? product.id : undefined} debugViewName={staticView ? debugViewName : undefined} />
     </Canvas>
     {!isStaticViewReady && <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center bg-white/20 text-xs font-semibold text-slate-600 backdrop-blur-[1px]">Preparando encuadre de la vista…</div>}
     {!staticView && !compact && <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/80 bg-white/75 px-3 py-1.5 text-[10px] font-medium text-slate-500 shadow-sm backdrop-blur">Arrastra para girar</div>}

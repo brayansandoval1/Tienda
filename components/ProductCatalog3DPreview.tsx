@@ -191,7 +191,9 @@ export default function ProductCatalog3DPreview({ product, componentColors, enab
     // conserve su tamaño cuando se cambia el color en la tarjeta.
     scene3DPlacement={colorPreviewPlacement}
     sceneForegroundUrl={colorPreviewForegroundUrl}
-        sceneForegroundPlacement={colorPreviewForegroundPlacement}
+    sceneForegroundPlacement={colorPreviewForegroundPlacement}
+    sceneLighting={product.catalogSceneLighting}
+    sceneCameraOffset={product.catalogSceneCameraOffset}
     // La portada usa object-cover en la tarjeta. Reproducimos su proporción y
     // recorte en el visor vivo para que cambiar el color no altere el tamaño.
     sceneBackgroundFit="contain"

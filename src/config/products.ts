@@ -123,6 +123,10 @@ export interface ProductView {
   sceneForegroundUrl?: string;
   /** Posición y escala de la capa frontal de la escena de Revisar. */
   sceneForegroundPlacement?: { x: number; y: number; scale: number };
+  /** Iluminación y sombra configurables para integrar el GLB con la escena. */
+  sceneLighting?: { ambient: number; key: number; fill: number; shadow: number; softness: number; azimuth: number; height: number };
+  /** Ajuste fino horizontal de cámara para hacer coincidir la perspectiva del fondo. */
+  sceneCameraOffset?: number;
   /** Variantes visuales del mismo producto para esta vista. */
   colorVariants?: ColorVariant[];
   /** Capa opcional para composiciones de mockup más complejas. */
@@ -226,6 +230,10 @@ export interface Product {
   catalogForegroundUrl?: string;
   /** Posición y escala del modelo al componer la portada de catálogo. */
   catalogModelPlacement?: { x: number; y: number; scale: number };
+  /** Iluminación aplicada al modelo al generar la portada del catálogo. */
+  catalogSceneLighting?: { ambient: number; key: number; fill: number; shadow: number; softness: number; azimuth: number; height: number };
+  /** Ajuste de cámara para encajar la perspectiva del modelo con la escena catálogo. */
+  catalogSceneCameraOffset?: number;
   /** Posición y escala de la capa transparente frontal sobre la escena. */
   catalogForegroundPlacement?: { x: number; y: number; scale: number };
   /** Habilita el lienzo de diseño continuo para productos envolventes. */
