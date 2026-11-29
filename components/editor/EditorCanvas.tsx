@@ -1044,6 +1044,14 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           scale: segment.scale,
         };
       };
+      const positionAtSafeAreaCenter = (canvas: any, object: any) => {
+        const center = panoramaModeRef.current
+          ? getCurrentPanoramaCenter()
+          : safeZoneRef.current?.getCenterPoint?.() ?? { x: canvas.getWidth() / 2, y: canvas.getHeight() / 2 };
+        object.setPositionByOrigin?.(new fabric.Point(center.x, center.y), 'center', 'center');
+        object.set({ left: center.x, top: center.y, originX: 'center', originY: 'center' });
+        object.setCoords?.();
+      };
 
       const resolveCurrentViewData = (
         productViews: ProductView[],
@@ -4670,10 +4678,8 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         isUpdatingHistory.current = true;
         try {
           fabricCanvasRef.current.add(newText);
-          // Centrar SIEMPRE en el punto medio visible del área de trabajo
-          // (nunca en coordenadas fijas de esquina).
-          if (panoramaModeRef.current) { const center = getCurrentPanoramaCenter(); const mapped = mapPointToCurrentPanorama(ADMIN_BASE_SIZE / 2, ADMIN_BASE_SIZE / 2); newText.set({ left: center.x, top: center.y, width: 320 * mapped.scale, fontSize: (fontSize || 24) * mapped.scale }); }
-          else fabricCanvasRef.current.centerObject(newText);
+          if (panoramaModeRef.current) { const mapped = mapPointToCurrentPanorama(ADMIN_BASE_SIZE / 2, ADMIN_BASE_SIZE / 2); newText.set({ width: 320 * mapped.scale, fontSize: (fontSize || 24) * mapped.scale }); }
+          positionAtSafeAreaCenter(fabricCanvasRef.current, newText);
           newText.setCoords();
           fabricCanvasRef.current.setActiveObject(newText);
           fabricCanvasRef.current.bringToFront(newText);
@@ -4775,8 +4781,8 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           isUpdatingHistory.current = true;
           try {
             canvas.add(designObject);
-            if (panoramaModeRef.current) { const center = getCurrentPanoramaCenter(); const mapped = mapPointToCurrentPanorama(ADMIN_BASE_SIZE / 2, ADMIN_BASE_SIZE / 2); designObject.set({ left: center.x, top: center.y, scaleX: (designObject.scaleX || 1) * mapped.scale, scaleY: (designObject.scaleY || 1) * mapped.scale }); }
-            else canvas.centerObject(designObject);
+            if (panoramaModeRef.current) { const mapped = mapPointToCurrentPanorama(ADMIN_BASE_SIZE / 2, ADMIN_BASE_SIZE / 2); designObject.set({ scaleX: (designObject.scaleX || 1) * mapped.scale, scaleY: (designObject.scaleY || 1) * mapped.scale }); }
+            positionAtSafeAreaCenter(canvas, designObject);
             designObject.setCoords();
             canvas.setActiveObject(designObject);
             canvas.bringToFront(designObject);
@@ -4822,8 +4828,8 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
             ...defaultObjectProps,
           }));
           canvas.add(newText);
-          if (panoramaModeRef.current) { const center = getCurrentPanoramaCenter(); const mapped = mapPointToCurrentPanorama(ADMIN_BASE_SIZE / 2, ADMIN_BASE_SIZE / 2); newText.set({ left: center.x, top: center.y, fontSize: 30 * mapped.scale }); }
-          else canvas.centerObject(newText);
+          if (panoramaModeRef.current) { const mapped = mapPointToCurrentPanorama(ADMIN_BASE_SIZE / 2, ADMIN_BASE_SIZE / 2); newText.set({ fontSize: 30 * mapped.scale }); }
+          positionAtSafeAreaCenter(canvas, newText);
           newText.setCoords();
           canvas.setActiveObject(newText);
           canvas.bringToFront(newText);
