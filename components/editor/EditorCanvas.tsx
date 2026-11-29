@@ -2892,15 +2892,10 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         let draft = getDraft(activeProduct.id);
         await initialProductSetup;
         const shouldStartFromCatalogDesign = new URLSearchParams(window.location.search).get('catalogDesign') === '1';
-        const draftHasArtwork = Object.values(draft?.views ?? {}).some((serialized) => {
-          try {
-            const objects = JSON.parse(serialized);
-            return Array.isArray(objects) && objects.length > 0;
-          } catch {
-            return false;
-          }
-        });
-        if ((!draft || (shouldStartFromCatalogDesign && !draftHasArtwork)) && activeProduct.designTemplate) {
+        // Al entrar desde «Personalizar este diseño», la plantilla asignada
+        // al catálogo tiene prioridad sobre cualquier borrador local antiguo.
+        // En un acceso normal al editor, se conserva el borrador existente.
+        if ((shouldStartFromCatalogDesign || !draft) && activeProduct.designTemplate) {
           const template = await getProductDesignTemplate(activeProduct.id);
           if (template) {
             const validViews = Object.fromEntries(Object.entries(template.views).filter(([viewId, serialized]) => {
@@ -2920,7 +2915,19 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
                 modelPoses: template.modelPoses,
                 canvasJSON: { version: '5.3.0', objects },
               };
+            } else if (shouldStartFromCatalogDesign) {
+              console.warn('[catalog-design-debug] La plantilla asignada no contiene IDs de vista que coincidan con este producto.', {
+                productId: activeProduct.id,
+                assignedViewIds: activeProduct.designTemplate.viewIds,
+                templateViewIds: Object.keys(template.views),
+                productViewIds: activeProduct.views.map((view) => view.id),
+              });
             }
+          } else if (shouldStartFromCatalogDesign) {
+            console.warn('[catalog-design-debug] El producto indica una plantilla, pero no se encontró su contenido en IndexedDB.', {
+              productId: activeProduct.id,
+              assignedViewIds: activeProduct.designTemplate.viewIds,
+            });
           }
         }
         if (!draft || fabricCanvasRef.current !== canvas) {
