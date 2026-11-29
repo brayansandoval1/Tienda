@@ -28,6 +28,9 @@ function openProductDatabase(): Promise<IDBDatabase> {
 
 const productStorage = {
   async getItem(name: string): Promise<string | null> {
+    // Zustand persist también se evalúa durante SSR. No intentes abrir
+    // IndexedDB ni leer localStorage hasta que exista el navegador.
+    if (typeof window === 'undefined') return null;
     try {
       const database = await openProductDatabase();
       const stored = await new Promise<string | null>((resolve, reject) => {
@@ -55,6 +58,7 @@ const productStorage = {
     }
   },
   async setItem(name: string, value: string): Promise<void> {
+    if (typeof window === 'undefined') return;
     try {
       const database = await openProductDatabase();
       await new Promise<void>((resolve, reject) => {
@@ -75,6 +79,7 @@ const productStorage = {
     }
   },
   async removeItem(name: string): Promise<void> {
+    if (typeof window === 'undefined') return;
     const database = await openProductDatabase();
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(PRODUCT_DB_STORE, 'readwrite');

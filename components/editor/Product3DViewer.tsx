@@ -882,6 +882,15 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
       const changedViewId = (event as CustomEvent<{ viewId?: string }>).detail?.viewId;
       if (!changedViewId || changedViewId === printArea?.viewId) updateTexture(true, true);
     };
+    // El color físico de la malla se comunica por un evento separado del
+    // canvas. En modo panorámico/sin límites la zona 2D se actualiza sin
+    // generar eventos Fabric de objeto; repintamos entonces todas las caras
+    // para hornear el nuevo color base también en la textura del modelo 3D.
+    const handleComponentColorChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ meshName?: string }>).detail;
+      if (!detail?.meshName) return;
+      updateTexture(true);
+    };
     const throttledFabricEvents = ['object:moving', 'object:scaling', 'object:rotating'];
     const immediateFabricEvents = ['object:modified', 'object:added', 'object:removed', 'path:created'];
     const handleThrottledFabricEvent = () => updateTexture(false, true);
@@ -889,6 +898,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
     throttledFabricEvents.forEach((eventName) => fabricCanvas.on(eventName, handleThrottledFabricEvent));
     immediateFabricEvents.forEach((eventName) => fabricCanvas.on(eventName, handleImmediateFabricEvent));
     window.addEventListener('editor:design-background-changed', handleDesignBackgroundChanged);
+    window.addEventListener('editor:component-color-change', handleComponentColorChanged);
     updateTexture(true);
     return () => {
       effectActive = false;
@@ -896,6 +906,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
       throttledFabricEvents.forEach((eventName) => fabricCanvas.off(eventName, handleThrottledFabricEvent));
       immediateFabricEvents.forEach((eventName) => fabricCanvas.off(eventName, handleImmediateFabricEvent));
       window.removeEventListener('editor:design-background-changed', handleDesignBackgroundChanged);
+      window.removeEventListener('editor:component-color-change', handleComponentColorChanged);
       textureRef.current = null;
     };
   }, [adminArea, designViewSnapshots, designViews, fabricCanvas, panoramic, transparentPrintSurface, partColors.body, printArea, printCanvas, printableSurfaceColor, texture]);
@@ -1377,10 +1388,47 @@ function ProductModel({ product, fabricCanvas, meshSettings, partColors, compone
     console.error('[Product3DViewer] El producto llegó al Canvas sin model3dUrl.', { productId: product.id });
     return fallback;
   }
-  return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} hideModelFallback={hideModelFallback} safeAreaGuideColor={safeAreaGuideColor} transparentPrintSurface={isGarmentProduct} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
+  // Si el usuario activa el color físico de la malla imprimible, deja que el
+  // material original del GLB sea la base coloreada y superpone únicamente el
+  // arte con transparencia. Así el color se refleja de verdad en 3D en los dos
+  // modos; hornearlo como fondo de una textura opaca lo dejaba blanco al cambiar
+  // a Diseño sin límites y además cubría el color con fondos transparentes.
+  const usePhysicalMeshAsPrintBase = Boolean(printBasePartEnabled && printableSurfaceColor);
+  return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} hideModelFallback={hideModelFallback} safeAreaGuideColor={safeAreaGuideColor} transparentPrintSurface={isGarmentProduct || usePhysicalMeshAsPrintBase} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
 }
 
 export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, sceneForegroundUrl, sceneForegroundPlacement, sceneLighting, sceneCameraOffset = 0, sceneBackgroundFit = 'contain', sceneCanvasFullFrame = false, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false, safeAreaGuideColor, allowPreviewZoom = true, loadingPlaceholderColor, hideLoadingMessage = false, showGroundGrid = true, waitForModelReady = false, hideModelFallback = false, viewerBackgroundColor = VIEWER_BACKGROUND, onPreviewZoomChange }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; sceneForegroundUrl?: string; sceneForegroundPlacement?: { x: number; y: number; scale: number }; sceneLighting?: { ambient: number; key: number; fill: number; shadow: number; softness: number; azimuth: number; height: number }; sceneCameraOffset?: number; sceneBackgroundFit?: 'contain' | 'cover'; sceneCanvasFullFrame?: boolean; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; allowPreviewZoom?: boolean; loadingPlaceholderColor?: string; hideLoadingMessage?: boolean; showGroundGrid?: boolean; waitForModelReady?: boolean; hideModelFallback?: boolean; viewerBackgroundColor?: string; onPreviewZoomChange?: (scale: number) => void }) {
+  // Mantén una copia reactiva dentro del visor. El selector comunica los
+  // cambios por evento y, en modo sin límites, el canvas puede no producir
+  // una mutación Fabric que fuerce el repintado del modelo.
+  const [eventMeshColors, setEventMeshColors] = useState<ComponentColors>({});
+  const [eventEnabledMeshes, setEventEnabledMeshes] = useState<string[]>([]);
+  useEffect(() => {
+    setEventMeshColors({});
+    setEventEnabledMeshes([]);
+  }, [product.id]);
+  useEffect(() => {
+    const handleMeshColor = (event: Event) => {
+      const detail = (event as CustomEvent<{ meshName?: string; color?: string; enabled?: boolean }>).detail;
+      if (!detail?.meshName) return;
+      if (detail.color) setEventMeshColors((current) => ({ ...current, [detail.meshName!]: detail.color! }));
+      if (typeof detail.enabled === 'boolean') {
+        setEventEnabledMeshes((current) => detail.enabled
+          ? [...new Set([...current, detail.meshName!])]
+          : current.filter((name) => name.trim().toLocaleLowerCase() !== detail.meshName!.trim().toLocaleLowerCase()),
+        );
+      }
+    };
+    window.addEventListener('editor:component-color-change', handleMeshColor);
+    return () => window.removeEventListener('editor:component-color-change', handleMeshColor);
+  }, []);
+  const viewerComponentColors = useMemo(() => ({ ...componentColors, ...eventMeshColors }), [componentColors, eventMeshColors]);
+  const viewerEnabledMeshes = useMemo(() => {
+    const names = new Map<string, string>();
+    [...enabledMeshNames, ...eventEnabledMeshes].forEach((name) => names.set(name.trim().toLocaleLowerCase(), name));
+    eventEnabledMeshes.forEach((name) => names.set(name.trim().toLocaleLowerCase(), name));
+    return [...names.values()];
+  }, [enabledMeshNames, eventEnabledMeshes]);
   const sceneFrameRef = useRef<HTMLElement | null>(null);
   const [sceneFrameSize, setSceneFrameSize] = useState({ width: 1, height: 1 });
   const [sceneBackgroundAspect, setSceneBackgroundAspect] = useState<number | null>(null);
@@ -1560,7 +1608,7 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
       <ambientLight intensity={lighting.ambient} />
       <directionalLight castShadow position={keyLightPosition} intensity={lighting.key} shadow-radius={lighting.softness} shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
       <directionalLight position={[-4, 1, 2]} intensity={lighting.fill} color="#c4b5fd" />
-      <ProductModel product={product} fabricCanvas={resolvedFabricCanvas} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} hideSafeAreaOverlay={hideSafeAreaOverlay} hideModelFallback={hideModelFallback} safeAreaGuideColor={safeAreaGuideColor} onUvAngleOffsetChange={handleUvAngleOffsetChange} onUvAlignmentReady={handleUvAlignmentReady} />
+      <ProductModel product={product} fabricCanvas={resolvedFabricCanvas} meshSettings={meshSettings} partColors={partColors} componentColors={viewerComponentColors} enabledMeshNames={viewerEnabledMeshes} adminArea={adminArea} designViewSnapshots={designViewSnapshots} hideSafeAreaOverlay={hideSafeAreaOverlay} hideModelFallback={hideModelFallback} safeAreaGuideColor={safeAreaGuideColor} onUvAngleOffsetChange={handleUvAngleOffsetChange} onUvAlignmentReady={handleUvAlignmentReady} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.55, 0]} receiveShadow>
         <planeGeometry args={[200, 200]} />
         <shadowMaterial opacity={lighting.shadow} />
