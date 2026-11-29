@@ -67,6 +67,7 @@ select {
 .orbital-light-two { left: -11rem; bottom: 1rem; rotate: 23deg; border-color: rgba(244, 114, 182, .2); animation: orbit-drift 17s ease-in-out -5s infinite reverse; }
 
 .hero-product { animation: product-float 5s ease-in-out infinite, product-turn 9s ease-in-out infinite; }
+.studio-product { animation: studio-slide-in .65s ease-out both, product-float 5s ease-in-out infinite, product-turn 9s ease-in-out infinite; }
 .hero-ring { animation: ring-breathe 6s ease-in-out infinite; }
 .neon-pulse { animation: neon-breathe 3.5s ease-in-out infinite; }
 .step-line { animation: flow-line 3s linear infinite; background-size: 200% 100%; }
@@ -82,13 +83,18 @@ select {
   50% { rotate: 7deg; }
 }
 
+@keyframes studio-slide-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @keyframes orbit-drift { 50% { transform: translate3d(2rem, -1rem, 0) scale(1.06); opacity: .55; } }
 @keyframes ring-breathe { 50% { transform: scale(1.04); opacity: .45; } }
 @keyframes neon-breathe { 50% { border-color: rgba(196,181,253,.34); box-shadow: 0 0 26px rgba(139,92,246,.16); } }
 @keyframes flow-line { to { background-position: 200% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-product, .hero-ring, .neon-pulse, .step-line, .orbital-light { animation: none; }
+  .hero-product, .studio-product, .hero-ring, .neon-pulse, .step-line, .orbital-light { animation: none; }
 }
 
 /* Arreglo para la edición de texto en Fabric.js */
