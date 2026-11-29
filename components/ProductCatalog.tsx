@@ -96,9 +96,7 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
           <h3 className="line-clamp-2 text-[15px] font-semibold tracking-[-.02em] text-slate-800">{product.name}</h3>
           <p className="shrink-0 text-sm font-bold text-violet-700">${product.price.toFixed(2)}</p>
         </div>
-        <p className="mt-1.5 line-clamp-2 min-h-9 text-xs leading-5 text-slate-500">{product.description || product.category}</p>
         {showColorPalette && canColorModel && printPart && catalogColors.length > 0 && <div className="mt-3" onClick={(event) => event.stopPropagation()}>
-          <p className="mb-2 text-[10px] font-medium text-slate-500">Color del producto</p>
           <div className="flex flex-wrap gap-2">
             {catalogColors.map((item) => {
               const selected = previewColor?.toLowerCase() === item.color.toLowerCase();
@@ -115,6 +113,7 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
             })}
           </div>
         </div>}
+        <p className={`${showColorPalette && canColorModel && printPart && catalogColors.length > 0 ? 'mt-3' : 'mt-1.5'} line-clamp-2 min-h-9 text-xs leading-5 text-slate-500`}>{product.description || product.category}</p>
       </div>
     </article>
   );

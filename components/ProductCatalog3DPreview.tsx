@@ -201,5 +201,7 @@ export default function ProductCatalog3DPreview({ product, componentColors, enab
     compact
     safeAreaGuideColor="rgba(255,255,255,0.08)"
     allowPreviewZoom={false}
+    loadingPlaceholderColor="#D8C3AD"
+    hideLoadingMessage
   /></div>}</div></div>;
 }
