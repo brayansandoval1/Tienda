@@ -94,6 +94,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
   const panoramaModeRef = useRef(false);
   const unrestrictedDesignRef = useRef(isUnrestrictedDesign);
   const panoramaToggleRef = useRef<((enabled: boolean) => void) | null>(null);
+  const requestedPanoramaModeRef = useRef(isPanoramaActive);
   const unrestrictedToggleRef = useRef<((enabled: boolean) => void) | null>(null);
   const activeView = productViews.find((view) => view.id === currentViewId) ?? productViews[0];
   const [selectedColor, setSelectedColor] = useState<ColorVariant | null>(
@@ -1276,27 +1277,15 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         } as any);
       };
 
-      // En el panorama cada panel corresponde al área imprimible de una cara.
-      // El modo sin límites quita este clip; en modo normal limita el objeto
-      // al panel para que lienzo, exportación y textura 3D coincidan.
-      const applyPanoramaSegmentClip = (object: any, segment?: (typeof panoramaSegments)[number]) => {
+      // El panorama es un único lienzo continuo. Las divisiones sólo son guías
+      // visuales entre caras: nunca deben recortar un objeto que las atraviesa.
+      // Al persistirlo, cada cara recibe la porción que le corresponde y su
+      // propio canvas la recorta naturalmente en el borde físico de impresión.
+      const applyPanoramaSegmentClip = (object: any) => {
         if (!object || object.isGuide || object.isMockup || object.isDesignBackground) return;
-        const target = segment ?? panoramaSegments.find((item) => item.viewId === object.panoramaViewId);
-        if (unrestrictedDesignRef.current || !target) {
-          object.set({ clipPath: undefined });
-          return;
-        }
-        object.set({
-          clipPath: new fabric.Rect({
-            left: target.destX,
-            top: 0,
-            width: target.destWidth,
-            height: ADMIN_BASE_SIZE,
-            originX: 'left',
-            originY: 'top',
-            absolutePositioned: true,
-          }),
-        });
+        // Quitar también recortes que hayan quedado serializados desde una
+        // sesión anterior: un clip por cara parte imágenes, textos y formas.
+        object.set({ clipPath: undefined });
       };
 
       // Fabric aplica el clipPath por objeto. Así el mockup y la guía siguen
@@ -1360,7 +1349,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           const segment = panoramaSegments.find((candidate) => centerX >= candidate.destX && centerX <= candidate.destX + candidate.destWidth)
             ?? panoramaSegments[panoramaSegments.length - 1];
           object.panoramaViewId = object.panoramaViewId || segment?.viewId;
-          applyPanoramaSegmentClip(object, panoramaSegments.find((candidate) => candidate.viewId === object.panoramaViewId));
+          applyPanoramaSegmentClip(object);
           canvas.bringToFront(object);
           return;
         }
@@ -2861,6 +2850,16 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
       };
       flushDraftSaveRef.current = flushDraftSave;
 
+      // La composición panorámica debe partir de todas las vistas ya
+      // restauradas (borrador o diseño del catálogo), no del canvas inicial
+      // vacío que existe mientras se hidrata el editor.
+      const finishDraftHydration = () => {
+        isHydratingDraftRef.current = false;
+        if (requestedPanoramaModeRef.current) {
+          window.requestAnimationFrame(() => panoramaToggleRef.current?.(true));
+        }
+      };
+
       const restoreDraftCanvas = (canvasJSON: Record<string, any>) => new Promise<void>((resolve) => {
         const preservedBase = canvas.getObjects().filter(
           (object: any) => object.isGuide || object.isGuideLine || object.isDesignBackground || object.isMockup,
@@ -2931,7 +2930,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           }
         }
         if (!draft || fabricCanvasRef.current !== canvas) {
-          isHydratingDraftRef.current = false;
+          finishDraftHydration();
           publish3DViewSnapshots();
           return;
         }
@@ -2973,7 +2972,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         historyRef.current = [snapshotHistoryState()];
         redoStackRef.current = [];
         updateHistoryButtons();
-        isHydratingDraftRef.current = false;
+        finishDraftHydration();
         setDraftStatus('saved');
         persistDraft();
         traceDesignFlow('draft:restored', { updatedAt: draft.updatedAt, restoredViewId: currentViewIdRef.current });
@@ -3137,10 +3136,6 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           seenDesignIds.add(designId);
           object.id = designId;
           object.panoramaDesignId = designId;
-          const centerX = typeof object.getCenterPoint === 'function' ? object.getCenterPoint().x : Number(object.left) || 0;
-          const centerSegment = panoramaSegments.find((candidate) => centerX >= candidate.destX && centerX <= candidate.destX + candidate.destWidth)
-            ?? panoramaSegments.find((candidate) => candidate.viewId === object.panoramaViewId)
-            ?? panoramaSegments[centerX < panoramaSegments[0].destX ? 0 : panoramaSegments.length - 1];
           const bounds = object.getBoundingRect?.(true) ?? {
             left: Number(object.left) || 0,
             top: Number(object.top) || 0,
@@ -3149,15 +3144,13 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           };
           const objectRight = Number(bounds.left) + Number(bounds.width);
           const objectBottom = Number(bounds.top) + Number(bounds.height);
-          // Un objeto que cruza caras debe aparecer en cada una. Se conserva
-          // el mismo ID lógico para volver a unir las copias al reabrir el
-          // panorama y evitar que se multipliquen entre cambios de modo.
-          const targetSegments = unrestrictedDesignRef.current
-            ? panoramaSegments.filter((segment) =>
-              objectRight > segment.destX && Number(bounds.left) < segment.destX + segment.destWidth
-              && objectBottom > 0 && Number(bounds.top) < ADMIN_BASE_SIZE,
-            )
-            : (centerSegment ? [centerSegment] : []);
+          // Guardar el objeto en cada cara que realmente atraviesa. Esto
+          // permite que el diseño continúe al otro lado de las guías incluso
+          // con límites activados; las guías no son límites de impresión.
+          const targetSegments = panoramaSegments.filter((segment) =>
+            objectRight > segment.destX && Number(bounds.left) < segment.destX + segment.destWidth
+            && objectBottom > 0 && Number(bounds.top) < ADMIN_BASE_SIZE,
+          );
           const baseJson = object.toObject(['id', 'label', 'layerName', 'isLock', 'panoramaDesignId']);
           targetSegments.forEach((segment) => {
             if (!buckets[segment.viewId]) return;
@@ -3287,7 +3280,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
                 clipPath: undefined,
               });
               object.panoramaViewId = view.id;
-              applyPanoramaSegmentClip(object, segment);
+              applyPanoramaSegmentClip(object);
               object.setCoords?.();
               return true;
             });
@@ -3370,7 +3363,6 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         }));
       };
       panoramaToggleRef.current = (enabled) => { void setPanoramaMode(enabled); };
-      if (isPanoramaActive) void setPanoramaMode(true);
 
       const activatePanoramaViewAtPointer = (event: any) => {
         if (!panoramaModeRef.current) return;
@@ -3395,7 +3387,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         if (!segment) return;
         if (object.panoramaViewId === segment.viewId) return;
         object.panoramaViewId = segment.viewId;
-        applyPanoramaSegmentClip(object, segment);
+        applyPanoramaSegmentClip(object);
         object.setCoords?.();
       };
       canvas.on('object:moving', updatePanoramaObjectClip);
@@ -6155,6 +6147,8 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
   }, []);
 
   useEffect(() => {
+    requestedPanoramaModeRef.current = isPanoramaActive;
+    if (isHydratingDraftRef.current) return;
     panoramaToggleRef.current?.(isPanoramaActive);
   }, [isPanoramaActive]);
 

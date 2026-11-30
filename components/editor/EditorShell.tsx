@@ -20,6 +20,10 @@ import { isLikelyPrintSurfaceMesh } from '@/src/config/products';
 const EditorCanvas = dynamic(() => import('@/components/editor/EditorCanvas'), { ssr: false });
 const Product3DViewer = dynamic(() => import('@/components/editor/Product3DViewer'), { ssr: false });
 
+// Modo temporal: prioriza el lienzo panorámico para productos que lo admiten.
+// Cambiarlo a false restaura el selector de vistas 2D sin quitar su código.
+const PANORAMIC_ONLY_DESIGN = true;
+
 export default function EditorShell({ producto, initialProduct }: { producto: Producto; initialProduct?: Product }) {
   const pathname = usePathname();
   // El editor interno (/editor/...) administra el catálogo. La ruta pública de
@@ -35,11 +39,18 @@ export default function EditorShell({ producto, initialProduct }: { producto: Pr
   const [enabledComponentMeshes, setEnabledComponentMeshes] = useState<string[]>([]);
   const [activeStep, setActiveStep] = useState<EditorStep>('design');
   const [activeReviewTab, setActiveReviewTab] = useState<'selection' | 'review'>('review');
-  const [isPanoramaActive, setIsPanoramaActive] = useState(false);
-  const [isUnrestrictedDesign, setIsUnrestrictedDesign] = useState(false);
+  const [isPanoramaActive, setIsPanoramaActive] = useState(() => {
+    const firstProduct = initialProduct || products.find((p) => p.id === producto.id) || products[0];
+    return PANORAMIC_ONLY_DESIGN && Boolean(firstProduct?.allowPanorama360 ?? (firstProduct?.views.length ?? 0) > 1);
+  });
+  const [isUnrestrictedDesign, setIsUnrestrictedDesign] = useState(() => {
+    const firstProduct = initialProduct || products.find((p) => p.id === producto.id) || products[0];
+    return PANORAMIC_ONLY_DESIGN && Boolean(firstProduct?.allowPanorama360 ?? (firstProduct?.views.length ?? 0) > 1);
+  });
   const [isDesignToolsPanelOpen, setIsDesignToolsPanelOpen] = useState(true);
   const [isDesignSidePanelOpen, setIsDesignSidePanelOpen] = useState(true);
   const allowPanorama = currentProduct.allowPanorama360 ?? currentProduct.views.length > 1;
+  const panoramicOnlyForProduct = PANORAMIC_ONLY_DESIGN && allowPanorama;
   const minimumQuantity = Math.max(1, currentProduct.pricingSchema?.minimumQuantity ?? 1);
   const [quantityValid, setQuantityValid] = useState(minimumQuantity <= 1);
 
@@ -86,16 +97,16 @@ export default function EditorShell({ producto, initialProduct }: { producto: Pr
       setIsPanoramaActive(Boolean(enabled));
       // Al volver al modo individual, también hay que volver a recortar cada
       // objeto con el área segura de la vista actual.
-      if (!enabled) setIsUnrestrictedDesign(false);
+      if (!enabled && !panoramicOnlyForProduct) setIsUnrestrictedDesign(false);
     };
     window.addEventListener('editor:panorama-mode-changed', syncPanoramaMode);
     return () => window.removeEventListener('editor:panorama-mode-changed', syncPanoramaMode);
-  }, []);
+  }, [panoramicOnlyForProduct]);
 
   const handleStepChange = (step: EditorStep) => {
     if (step === 'review' && !quantityValid) return;
-    setIsPanoramaActive(false);
-    setIsUnrestrictedDesign(false);
+    setIsPanoramaActive(step === 'design' && panoramicOnlyForProduct);
+    setIsUnrestrictedDesign(step === 'design' && panoramicOnlyForProduct);
     setActiveStep(step);
   };
 
@@ -107,8 +118,8 @@ export default function EditorShell({ producto, initialProduct }: { producto: Pr
   };
 
   useEffect(() => {
-    setIsPanoramaActive(false);
-    setIsUnrestrictedDesign(false);
+    setIsPanoramaActive(panoramicOnlyForProduct);
+    setIsUnrestrictedDesign(panoramicOnlyForProduct);
     let initialColoredMesh: string | null = null;
     let initialColor: string | null = null;
     const shouldApplyUrlColor = !initialMeshColorApplied.current && currentProduct.id === producto.id;
@@ -133,7 +144,7 @@ export default function EditorShell({ producto, initialProduct }: { producto: Pr
         : current[part.meshName] ?? part.defaultColor ?? '#cbd5e1',
     ])));
     if (shouldApplyUrlColor) setEnabledComponentMeshes(initialColoredMesh ? [initialColoredMesh] : []);
-  }, [currentProduct.id, currentProduct.customizableParts]);
+  }, [currentProduct.id, currentProduct.customizableParts, panoramicOnlyForProduct]);
 
   useEffect(() => {
     const matchingProduct = products.find((p) => p.id === producto.id);
@@ -219,7 +230,7 @@ export default function EditorShell({ producto, initialProduct }: { producto: Pr
       {/* Franja de herramientas contextual: barra blanca de ancho completo y fija,
           justo debajo de la navegación. Está FUERA del área del canvas, por lo que
           nunca tapa ni empuja el producto. */}
-      {activeStep === 'design' && <TextToolbar isPanoramaActive={isPanoramaActive} onTogglePanorama={handlePanoramaToggle} allowPanorama={allowPanorama} isUnrestrictedDesign={isUnrestrictedDesign} onToggleUnrestrictedDesign={(enabled) => { setIsUnrestrictedDesign(enabled); setIsPanoramaActive(enabled); }} />}
+      {activeStep === 'design' && <TextToolbar isPanoramaActive={isPanoramaActive} onTogglePanorama={handlePanoramaToggle} allowPanorama={allowPanorama} isUnrestrictedDesign={isUnrestrictedDesign} onToggleUnrestrictedDesign={setIsUnrestrictedDesign} />}
 
       <div className="relative flex min-h-0 flex-1 flex-row overflow-hidden">
         {/* Panel Izquierdo: herramientas de diseño */}
