@@ -3259,6 +3259,31 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           // en el mockup, no sólo en el modelo.
           segments.forEach((segment) => ensurePanoramaBackgroundRect(segment.viewId));
 
+          // Las franjas rayadas señalan el tramo físico que no imprime. Se
+          // dibujan como guías del editor y nunca se exportan al arte final.
+          const printRange = initialProduct.panoramaPrintRange ?? { startPercent: 0, endPercent: 100 };
+          const printStart = Math.max(0, Math.min(100, Number(printRange.startPercent) || 0));
+          const printEnd = Math.max(printStart, Math.min(100, Number(printRange.endPercent) || 100));
+          if (printStart > 0 || printEnd < 100) {
+            const addNoPrintBand = (left: number, width: number, labelText: string) => {
+              if (width <= 0) return;
+              c.add(new fabric.Rect({ left, top: 0, width, height: ADMIN_BASE_SIZE, fill: 'rgba(71, 85, 105, 0.12)', stroke: '#64748b', strokeDashArray: [7, 6], strokeWidth: 2, selectable: false, evented: false, excludeFromExport: true, isGuide: true, isGuideLine: true } as any));
+              c.add(new fabric.Text(labelText, { left: left + 8, top: 38, fontSize: 13, fontWeight: 'bold', fill: '#334155', backgroundColor: 'rgba(255,255,255,0.9)', selectable: false, evented: false, excludeFromExport: true, isGuide: true, isGuideLine: true } as any));
+            };
+            const printableSpan = printEnd - printStart;
+            const offset = ((Number(initialProduct.panoramaPrintOffsetPercent) || 0) % 100 + 100) % 100;
+            const rotatedStart = (printStart + offset) % 100;
+            const rotatedEnd = (rotatedStart + printableSpan) % 100;
+            if (printableSpan < 100) {
+              if (rotatedStart < rotatedEnd) {
+                addNoPrintBand(0, logicalCanvasWidth * rotatedStart / 100, 'NO IMPRIMIBLE · INICIO');
+                addNoPrintBand(logicalCanvasWidth * rotatedEnd / 100, logicalCanvasWidth * (100 - rotatedEnd) / 100, 'NO IMPRIMIBLE · CIERRE');
+              } else {
+                addNoPrintBand(logicalCanvasWidth * rotatedEnd / 100, logicalCanvasWidth * (rotatedStart - rotatedEnd) / 100, 'NO IMPRIMIBLE · CIERRE');
+              }
+            }
+          }
+
           const restoredDesignIds = new Set<string>();
           const restoreTasks = baseProductViews.map(async (view) => {
             const serialized = panoramaSourceData[view.id] || '[]';

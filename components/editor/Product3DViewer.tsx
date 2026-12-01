@@ -273,7 +273,7 @@ function ZoomableOrbitControls({ viewIndex = 0, viewCount = 1, angleOffset = 0, 
   />;
 }
 
-function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBounds | null, targetCanvas: HTMLCanvasElement, panoramic: boolean, objectsOverride?: any[], projectionArea?: PrintAreaBounds, totalViews = 0, surfaceBaseColor?: string, safeAreaOutlineColor = '#22c55e', transparentSurface = false) {
+function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBounds | null, targetCanvas: HTMLCanvasElement, panoramic: boolean, objectsOverride?: any[], projectionArea?: PrintAreaBounds, totalViews = 0, surfaceBaseColor?: string, safeAreaOutlineColor = '#22c55e', transparentSurface = false, panoramaPrintRange?: { startPercent: number; endPercent: number }) {
   // Si falta el área publicada por el editor, recorta una faja panorámica
   // centrada en el espacio lógico cuadrado de Fabric. El buffer conserva la
   // resolución/aspecto de la plantilla de impresión.
@@ -304,6 +304,10 @@ function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBou
   // izquierda y Espalda (1) la mitad derecha. No invertir el índice: eso
   // desplaza el origen de una cara al límite UV de la otra.
   const segmentIndex = panoramic ? Math.min(viewCount - 1, Math.max(0, viewIndex)) : 0;
+  const printStartPercent = Math.min(99, Math.max(0, Number(panoramaPrintRange?.startPercent) || 0));
+  const printEndPercent = Math.min(100, Math.max(printStartPercent + 1, Number(panoramaPrintRange?.endPercent) || 100));
+  const printableLeft = panoramic ? Math.round(target.width * printStartPercent / 100) : 0;
+  const printableRight = panoramic ? Math.round(target.width * printEndPercent / 100) : target.width;
   // Usa límites enteros y contiguos para que dividir la textura entre un
   // número impar de píxeles no deje costuras transparentes entre segmentos.
   const sideLeft = panoramic ? Math.floor(target.width * segmentIndex / viewCount) : 0;
@@ -503,6 +507,11 @@ function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBou
       context.beginPath();
       context.rect(sideLeft, 0, sideWidth, target.height);
       context.clip();
+      // Intersecta cada cara con el arco físico imprimible. El resto conserva
+      // el color base del producto y no recibe arte ni en panorama ni en 3D.
+      context.beginPath();
+      context.rect(Math.max(sideLeft, printableLeft), 0, Math.max(0, Math.min(sideRight, printableRight) - Math.max(sideLeft, printableLeft)), target.height);
+      context.clip();
     }
     // Clip the complete 3D print texture to the calibrated safe area. Fabric's
     // per-object clipPaths are removed below because they use 2D canvas
@@ -609,6 +618,9 @@ function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBou
     context.beginPath();
     context.rect(sideLeft, 0, sideWidth, target.height);
     context.clip();
+    context.beginPath();
+    context.rect(Math.max(sideLeft, printableLeft), 0, Math.max(0, Math.min(sideRight, printableRight) - Math.max(sideLeft, printableLeft)), target.height);
+    context.clip();
   }
   // The fallback projection uses the print area's automatic surface as its
   // destination. Clip at that destination so oversized artwork cannot bleed
@@ -687,7 +699,25 @@ function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBou
 }
 
 /** Softens only the preview texture where adjacent panoramic views meet. */
-function softenPanoramicViewSeams(source: HTMLCanvasElement, target: HTMLCanvasElement, viewCount: number) {
+function rotatePanoramicTexture(canvas: HTMLCanvasElement, offsetPercent = 0) {
+  const offset = ((Number(offsetPercent) % 100) + 100) % 100;
+  if (offset < 0.01 || canvas.width < 2) return;
+  const source = document.createElement('canvas');
+  source.width = canvas.width;
+  source.height = canvas.height;
+  const sourceContext = source.getContext('2d');
+  const targetContext = canvas.getContext('2d');
+  if (!sourceContext || !targetContext) return;
+  sourceContext.drawImage(canvas, 0, 0);
+  const shift = Math.round(canvas.width * offset / 100) % canvas.width;
+  if (!shift) return;
+  targetContext.setTransform(1, 0, 0, 1, 0, 0);
+  targetContext.clearRect(0, 0, canvas.width, canvas.height);
+  targetContext.drawImage(source, 0, 0, canvas.width - shift, canvas.height, shift, 0, canvas.width - shift, canvas.height);
+  targetContext.drawImage(source, canvas.width - shift, 0, shift, canvas.height, 0, 0, shift, canvas.height);
+}
+
+function softenPanoramicViewSeams(source: HTMLCanvasElement, target: HTMLCanvasElement, viewCount: number, offsetPercent = 0) {
   const width = source.width;
   const height = source.height;
   if (viewCount < 2 || width < viewCount * 8 || height < 1) return;
@@ -739,12 +769,45 @@ function softenPanoramicViewSeams(source: HTMLCanvasElement, target: HTMLCanvasE
       }
     };
 
+    const offset = width * ((((Number(offsetPercent) % 100) + 100) % 100) / 100);
     for (let index = 0; index < viewCount; index += 1) {
-      blendAt(Math.round((width * index) / viewCount));
+      blendAt(Math.round((width * index) / viewCount + offset) % width);
     }
   } catch {
     // If an external asset taints the canvas, preserve the normal preview.
   }
+}
+
+/** Marca en la malla los extremos UV que Admin configuró como imprimibles. */
+function drawPanoramaRangeGuides(canvas: HTMLCanvasElement, range: { startPercent: number; endPercent: number }, offsetPercent = 0) {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const start = Math.max(0, Math.min(100, Number(range.startPercent) || 0));
+  const end = Math.max(start, Math.min(100, Number(range.endPercent) || 100));
+  if (start <= 0 && end >= 100) return;
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.setLineDash([Math.max(5, canvas.height * 0.012), Math.max(4, canvas.height * 0.009)]);
+  [start, end].forEach((percent) => {
+    percent = (percent + offsetPercent) % 100;
+    const x = canvas.width * percent / 100;
+    context.lineWidth = Math.max(3, canvas.width * 0.002);
+    context.strokeStyle = '#ffffff';
+    context.shadowColor = '#6d28d9';
+    context.shadowBlur = Math.max(8, canvas.height * 0.025);
+    context.beginPath();
+    context.moveTo(x, 0);
+    context.lineTo(x, canvas.height);
+    context.stroke();
+    context.shadowBlur = 0;
+    context.lineWidth = Math.max(1.5, canvas.width * 0.001);
+    context.strokeStyle = '#7c3aed';
+    context.beginPath();
+    context.moveTo(x, 0);
+    context.lineTo(x, canvas.height);
+    context.stroke();
+  });
+  context.restore();
 }
 
 async function enlivenDesignObjects(serializedObjects: any[]) {
@@ -756,7 +819,7 @@ async function enlivenDesignObjects(serializedObjects: any[]) {
   });
 }
 
-function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectRatio, modelUrl, meshSettings, partColors, componentColors, enabledMeshNames, adminArea, designViewSnapshots, totalViews, hideSafeAreaOverlay = false, hideModelFallback = false, safeAreaGuideColor, transparentPrintSurface = false, panelUvPrint = false, printableSurfaceColor: configuredPrintableSurfaceColor, onUvAngleOffsetChange, onUvAlignmentReady }: { fabricCanvas: FabricCanvasLike; phoneCase: boolean; panoramic: boolean; printAspectRatio: number; modelUrl: string; meshSettings: MeshSettings; partColors: ProductPartColors; componentColors: ComponentColors; enabledMeshNames: string[]; adminArea?: PrintAreaBounds; designViewSnapshots?: PrintViewSnapshot[]; totalViews: number; hideSafeAreaOverlay?: boolean; hideModelFallback?: boolean; safeAreaGuideColor?: string; transparentPrintSurface?: boolean; panelUvPrint?: boolean; printableSurfaceColor?: string; onUvAngleOffsetChange: (angle: number, direction: 1 | -1) => void; onUvAlignmentReady: () => void }) {
+function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, panoramaPrintRange, panoramaPrintOffsetPercent = 0, printAspectRatio, modelUrl, meshSettings, partColors, componentColors, enabledMeshNames, adminArea, designViewSnapshots, totalViews, hideSafeAreaOverlay = false, hideModelFallback = false, safeAreaGuideColor, transparentPrintSurface = false, panelUvPrint = false, printableSurfaceColor: configuredPrintableSurfaceColor, onUvAngleOffsetChange, onUvAlignmentReady }: { fabricCanvas: FabricCanvasLike; phoneCase: boolean; panoramic: boolean; panoramaPrintRange?: { startPercent: number; endPercent: number }; panoramaPrintOffsetPercent?: number; printAspectRatio: number; modelUrl: string; meshSettings: MeshSettings; partColors: ProductPartColors; componentColors: ComponentColors; enabledMeshNames: string[]; adminArea?: PrintAreaBounds; designViewSnapshots?: PrintViewSnapshot[]; totalViews: number; hideSafeAreaOverlay?: boolean; hideModelFallback?: boolean; safeAreaGuideColor?: string; transparentPrintSurface?: boolean; panelUvPrint?: boolean; printableSurfaceColor?: string; onUvAngleOffsetChange: (angle: number, direction: 1 | -1) => void; onUvAlignmentReady: () => void }) {
   const textureRef = useRef<THREE.CanvasTexture | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUpdatingTexture = useRef(false);
@@ -847,8 +910,12 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
     // 32 ms. Los cambios estructurales repintan todos los segmentos.
     const updateTexture = (immediate = false, activeOnly = false) => {
       if (!effectActive) return;
+      // Con un giro UV el segmento activo deja de coincidir con la franja
+      // visible de la textura; repintar todo evita acumular giros parciales.
+      const normalizedOffset = ((Number(panoramaPrintOffsetPercent) % 100) + 100) % 100;
+      const renderOnlyActiveSnapshot = activeOnly && !(panoramic && normalizedOffset > 0.01);
       if (isUpdatingTexture.current) {
-        queuedTextureRefresh.current = () => updateTexture(immediate, activeOnly);
+        queuedTextureRefresh.current = () => updateTexture(immediate, renderOnlyActiveSnapshot);
         return;
       }
       if (debounceRef.current) {
@@ -881,11 +948,11 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
                 radius: liveArea3D.radius,
                 polygon: liveArea3D.nodes ?? liveArea3D.polygon,
               } : undefined;
-              renderFullTexture360(fabricCanvas, printArea, printCanvas, panoramic, undefined, liveProjection, totalViews, printableSurfaceColor, hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface);
+              renderFullTexture360(fabricCanvas, printArea, printCanvas, panoramic, undefined, liveProjection, totalViews, printableSurfaceColor, (panoramic && adminArea) || hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface, panoramaPrintRange);
             } else {
               const context = printCanvas.getContext('2d');
               if (!context) return;
-              if (!activeOnly) {
+              if (!renderOnlyActiveSnapshot) {
                 context.setTransform(1, 0, 0, 1, 0, 0);
                 context.globalCompositeOperation = 'source-over';
                 context.clearRect(0, 0, printCanvas.width, printCanvas.height);
@@ -899,7 +966,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
                 snapshot.viewId === printArea?.viewId
                 || (Number.isFinite(Number(printArea?.viewIndex)) && snapshot.viewIndex === Number(printArea?.viewIndex)),
               );
-              const snapshotsToRender = activeOnly && activeSnapshot ? [activeSnapshot] : snapshots;
+              const snapshotsToRender = renderOnlyActiveSnapshot && activeSnapshot ? [activeSnapshot] : snapshots;
               for (const snapshot of snapshotsToRender) {
                 let objects: any[];
                 if (snapshot === activeSnapshot && !(window as any).__editorPanoramaMode) {
@@ -940,14 +1007,16 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
                   radius: livePrintArea3D.radius,
                   polygon: livePrintArea3D.nodes ?? livePrintArea3D.polygon,
                 } : snapshot.projectionArea;
-                renderFullTexture360(fabricCanvas, isActiveSnapshot ? printArea : snapshot.area, printCanvas, panoramic, objects, activeProjection, totalViews, printableSurfaceColor, hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface);
+                renderFullTexture360(fabricCanvas, isActiveSnapshot ? printArea : snapshot.area, printCanvas, panoramic, objects, activeProjection, totalViews, printableSurfaceColor, (panoramic && adminArea) || hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface, panoramaPrintRange);
               }
             }
+            if (panoramic) rotatePanoramicTexture(printCanvas, panoramaPrintOffsetPercent);
             cleanContext.setTransform(1, 0, 0, 1, 0, 0);
             cleanContext.globalCompositeOperation = 'copy';
             cleanContext.drawImage(printCanvas, 0, 0);
             cleanContext.globalCompositeOperation = 'source-over';
-            if (panoramic) softenPanoramicViewSeams(unblendedPrintCanvas, printCanvas, viewCount);
+            if (panoramic) softenPanoramicViewSeams(unblendedPrintCanvas, printCanvas, viewCount, panoramaPrintOffsetPercent);
+            if (panoramic && adminArea) drawPanoramaRangeGuides(printCanvas, panoramaPrintRange ?? { startPercent: 0, endPercent: 100 }, panoramaPrintOffsetPercent);
             if (textureRef.current) textureRef.current.needsUpdate = true;
           } catch (error) {
             console.error('[Product3DViewer] No se pudo actualizar la textura de impresión:', error);
@@ -993,7 +1062,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
       window.removeEventListener('editor:component-color-change', handleComponentColorChanged);
       textureRef.current = null;
     };
-  }, [adminArea, designViewSnapshots, designViews, fabricCanvas, panoramic, transparentPrintSurface, partColors.body, printArea, printCanvas, printableSurfaceColor, texture, unblendedPrintCanvas, viewCount]);
+  }, [adminArea, designViewSnapshots, designViews, fabricCanvas, panoramic, panoramaPrintRange, panoramaPrintOffsetPercent, transparentPrintSurface, partColors.body, printArea, printCanvas, printableSurfaceColor, texture, unblendedPrintCanvas, viewCount]);
 
   useEffect(() => () => {
     snapshotObjectsCache.current.forEach(({ objects }) => {
@@ -1521,7 +1590,7 @@ function ProductModel({ product, fabricCanvas, meshSettings, partColors, compone
   // modos; hornearlo como fondo de una textura opaca lo dejaba blanco al cambiar
   // a Diseño sin límites y además cubría el color con fondos transparentes.
   const usePhysicalMeshAsPrintBase = Boolean(printBasePartEnabled && printableSurfaceColor);
-  return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} hideModelFallback={hideModelFallback} safeAreaGuideColor={safeAreaGuideColor} transparentPrintSurface={isGarmentProduct || usePhysicalMeshAsPrintBase} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
+  return <FabricTextureSurface key={product.id} fabricCanvas={fabricCanvas} phoneCase={phoneCase} panoramic={panoramic} panoramaPrintRange={product.panoramaPrintRange} panoramaPrintOffsetPercent={product.panoramaPrintOffsetPercent} printAspectRatio={textureAspectRatio} modelUrl={modelUrl} meshSettings={meshSettings} partColors={partColors} componentColors={componentColors} enabledMeshNames={enabledMeshNames} adminArea={adminArea} designViewSnapshots={designViewSnapshots} totalViews={Math.max(1, product.views?.length || 1)} hideSafeAreaOverlay={hideSafeAreaOverlay} hideModelFallback={hideModelFallback} safeAreaGuideColor={safeAreaGuideColor} transparentPrintSurface={isGarmentProduct || usePhysicalMeshAsPrintBase} panelUvPrint={panelMappedShirt} printableSurfaceColor={printableSurfaceColor} onUvAngleOffsetChange={onUvAngleOffsetChange} onUvAlignmentReady={onUvAlignmentReady} />;
 }
 
 export default function Product3DViewer({ product, componentColors, enabledMeshNames, showSafeAreaGuide = false, safeArea, activeViewIndex, activeViewName, sceneBackgroundUrl, scene3DPlacement, sceneForegroundUrl, sceneForegroundPlacement, sceneLighting, sceneCameraOffset = 0, sceneBackgroundFit = 'contain', sceneCanvasFullFrame = false, designCanvas, designViewSnapshots, viewPose, staticView = false, compact = false, hideSafeAreaOverlay = false, safeAreaGuideColor, allowPreviewZoom = true, loadingPlaceholderColor, hideLoadingMessage = false, showGroundGrid = true, waitForModelReady = false, hideModelFallback = false, viewerBackgroundColor = VIEWER_BACKGROUND, onPreviewZoomChange }: { product: Product; componentColors: ComponentColors; enabledMeshNames: string[]; showSafeAreaGuide?: boolean; safeArea?: PrintAreaBounds; activeViewIndex?: number; activeViewName?: string; sceneBackgroundUrl?: string; scene3DPlacement?: { x: number; y: number; scale: number }; sceneForegroundUrl?: string; sceneForegroundPlacement?: { x: number; y: number; scale: number }; sceneLighting?: { ambient: number; key: number; fill: number; shadow: number; softness: number; azimuth: number; height: number }; sceneCameraOffset?: number; sceneBackgroundFit?: 'contain' | 'cover'; sceneCanvasFullFrame?: boolean; designCanvas?: FabricCanvasLike; designViewSnapshots?: PrintViewSnapshot[]; viewPose?: Draft3DViewPose; staticView?: boolean; compact?: boolean; hideSafeAreaOverlay?: boolean; safeAreaGuideColor?: string; allowPreviewZoom?: boolean; loadingPlaceholderColor?: string; hideLoadingMessage?: boolean; showGroundGrid?: boolean; waitForModelReady?: boolean; hideModelFallback?: boolean; viewerBackgroundColor?: string; onPreviewZoomChange?: (scale: number) => void }) {

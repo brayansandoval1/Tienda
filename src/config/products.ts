@@ -238,6 +238,10 @@ export interface Product {
   catalogForegroundPlacement?: { x: number; y: number; scale: number };
   /** Habilita el lienzo de diseño continuo para productos envolventes. */
   allowPanorama360?: boolean;
+  /** Tramo imprimible del UV panorámico (porcentaje horizontal de 0 a 100). */
+  panoramaPrintRange?: { startPercent: number; endPercent: number };
+  /** Giro horizontal del diseño y del tramo imprimible alrededor de la UV. */
+  panoramaPrintOffsetPercent?: number;
   /** Marca de invalidación para propagar cambios del Admin al editor. */
   updatedAt?: number;
   name: string;
