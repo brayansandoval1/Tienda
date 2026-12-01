@@ -1,70 +1,23 @@
 """Rebuild the printable body's UVs as a continuous cylindrical strip.
 
-Run from Blender with: blender --python scripts/fix_mmam_uv.py
-The input GLB is preserved; a corrected copy is written next to it.
+Select the printable mesh in Blender, then run this script. It corrects that
+mesh's UVs in the current scene without importing, exporting, or saving files.
 """
 
-from pathlib import Path
 import math
 
 import bpy
 
 
-def find_project_dir() -> Path:
-    """Find the project even when Blender runs an unsaved text block (/Text)."""
-    candidates = []
-
-    # When this script is run from its saved file, its parent folders include
-    # the project root. Unsaved Blender text blocks usually resolve to /Text.
-    try:
-        candidates.extend(Path(__file__).resolve().parents)
-    except (NameError, OSError):
-        pass
-
-    # Also check Blender's current .blend folder and its working directory.
-    if bpy.data.filepath:
-        candidates.extend(Path(bpy.data.filepath).resolve().parents)
-    candidates.extend(Path.cwd().resolve().parents)
-
-    # Known workspace path, used as a fallback for an unsaved Blender script.
-    candidates.append(Path("/Users/brayansandovalbravo/Documents/Tienda"))
-
-    for candidate in candidates:
-        if (candidate / "public" / "models" / "mmam.glb").is_file():
-            return candidate
-
-    searched = "\n".join(f"- {path / 'public' / 'models' / 'mmam.glb'}" for path in candidates)
-    raise FileNotFoundError(
-        "No encontré mmam.glb. Guarda este script dentro de la carpeta del "
-        "proyecto o actualiza INPUT_GLB. Rutas revisadas:\n" + searched
-    )
-
-
-PROJECT_DIR = find_project_dir()
-INPUT_GLB = PROJECT_DIR / "public" / "models" / "mmam.glb"
-OUTPUT_GLB = PROJECT_DIR / "public" / "models" / "mmam_uv_corregido_v2.glb"
-
-
-def import_model(path: Path) -> list:
-    if not path.is_file():
-        raise FileNotFoundError(f"No se encontró el modelo: {path}")
-
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=str(path))
-    return [obj for obj in bpy.data.objects if obj not in before]
-
-
-def find_print_body(objects: list):
-    meshes = [obj for obj in objects if obj.type == "MESH"]
-    if not meshes:
-        raise RuntimeError("El GLB no contiene objetos de tipo malla.")
-
-    # Prefer the exact body mesh from mmam.glb; fall back to the largest mesh
-    # if Blender changes or removes the imported object name.
-    preferred = [obj for obj in meshes if "botella" in obj.name.lower()]
-    if preferred:
-        return max(preferred, key=lambda obj: len(obj.data.vertices))
-    return max(meshes, key=lambda obj: len(obj.data.vertices))
+def get_active_print_mesh():
+    """Use only the active mesh selected manually in Blender."""
+    obj = bpy.context.view_layer.objects.active
+    if obj is None or obj.type != "MESH" or not obj.select_get():
+        raise RuntimeError(
+            "Selecciona en Blender la malla imprimible que quieres corregir "
+            "y déjala como objeto activo antes de ejecutar el script."
+        )
+    return obj
 
 
 def rebuild_cylindrical_uv(obj) -> tuple[int, int]:
@@ -130,31 +83,15 @@ def rebuild_cylindrical_uv(obj) -> tuple[int, int]:
 
 
 def main() -> None:
-    imported = import_model(INPUT_GLB)
-    body = find_print_body(imported)
+    body = get_active_print_mesh()
     vertical_axis, seam_faces = rebuild_cylindrical_uv(body)
-
-    # Export only the objects imported from the source GLB. This avoids adding
-    # unrelated objects that may already be open in the current Blender file.
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in imported:
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = body
-
-    OUTPUT_GLB.parent.mkdir(parents=True, exist_ok=True)
-    bpy.ops.export_scene.gltf(
-        filepath=str(OUTPUT_GLB),
-        export_format="GLB",
-        use_selection=True,
-    )
 
     axis_name = "XYZ"[vertical_axis]
     print("\nUV cilíndricas generadas.")
     print(f"Malla imprimible: {body.name}")
     print(f"Eje vertical detectado: {axis_name}")
     print(f"Caras que cruzan la costura UV: {seam_faces}")
-    print(f"Modelo original: {INPUT_GLB}")
-    print(f"Copia exportada: {OUTPUT_GLB}\n")
+    print("No se importó, exportó ni guardó ningún archivo.\n")
 
 
 if __name__ == "__main__":

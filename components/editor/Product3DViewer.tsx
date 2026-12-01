@@ -686,6 +686,67 @@ function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBou
   context.restore();
 }
 
+/** Softens only the preview texture where adjacent panoramic views meet. */
+function softenPanoramicViewSeams(source: HTMLCanvasElement, target: HTMLCanvasElement, viewCount: number) {
+  const width = source.width;
+  const height = source.height;
+  if (viewCount < 2 || width < viewCount * 8 || height < 1) return;
+  const sourceContext = source.getContext('2d');
+  const targetContext = target.getContext('2d');
+  if (!sourceContext || !targetContext) return;
+  const panelWidth = width / viewCount;
+  const band = Math.max(2, Math.min(18, Math.round(panelWidth * 0.012)));
+
+  try {
+    const blendAt = (boundary: number) => {
+      const stripWidth = band * 2;
+      const leftX = (boundary - band - 1 + width) % width;
+      const rightX = (boundary + band) % width;
+      const left = sourceContext.getImageData(leftX, 0, 1, height).data;
+      const right = sourceContext.getImageData(rightX, 0, 1, height).data;
+      const blended = targetContext.createImageData(stripWidth, height);
+      for (let x = 0; x < stripWidth; x += 1) {
+        const amount = (x + 1) / (stripWidth + 1);
+        for (let y = 0; y < height; y += 1) {
+          const edgeIndex = y * 4;
+          const outputIndex = (y * stripWidth + x) * 4;
+          blended.data[outputIndex] = left[edgeIndex] * (1 - amount) + right[edgeIndex] * amount;
+          blended.data[outputIndex + 1] = left[edgeIndex + 1] * (1 - amount) + right[edgeIndex + 1] * amount;
+          blended.data[outputIndex + 2] = left[edgeIndex + 2] * (1 - amount) + right[edgeIndex + 2] * amount;
+          blended.data[outputIndex + 3] = left[edgeIndex + 3] * (1 - amount) + right[edgeIndex + 3] * amount;
+        }
+      }
+
+      const startX = boundary - band;
+      const firstX = (startX + width) % width;
+      const firstWidth = Math.min(stripWidth, width - firstX);
+      if (firstWidth > 0) {
+        const first = targetContext.createImageData(firstWidth, height);
+        for (let y = 0; y < height; y += 1) {
+          const from = y * stripWidth * 4;
+          first.data.set(blended.data.subarray(from, from + firstWidth * 4), y * firstWidth * 4);
+        }
+        targetContext.putImageData(first, firstX, 0);
+      }
+      const remaining = stripWidth - firstWidth;
+      if (remaining > 0) {
+        const second = targetContext.createImageData(remaining, height);
+        for (let y = 0; y < height; y += 1) {
+          const from = (y * stripWidth + firstWidth) * 4;
+          second.data.set(blended.data.subarray(from, from + remaining * 4), y * remaining * 4);
+        }
+        targetContext.putImageData(second, 0, 0);
+      }
+    };
+
+    for (let index = 0; index < viewCount; index += 1) {
+      blendAt(Math.round((width * index) / viewCount));
+    }
+  } catch {
+    // If an external asset taints the canvas, preserve the normal preview.
+  }
+}
+
 async function enlivenDesignObjects(serializedObjects: any[]) {
   if (!serializedObjects.length) return [];
   const fabricModule = await import('fabric');
@@ -758,6 +819,17 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
     }
     return canvas;
   }, [fabricCanvas, meshSettings.textureHeight, meshSettings.textureWidth, panoramic, surfaceAspectRatio, transparentPrintSurface]);
+  // Keep a clean, unblended copy so each texture refresh can feather the
+  // panoramic view boundaries without progressively smearing them while the
+  // user drags artwork or rotates the model.
+  const unblendedPrintCanvas = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = printCanvas.width;
+    canvas.height = printCanvas.height;
+    const context = canvas.getContext('2d');
+    if (context) context.drawImage(printCanvas, 0, 0);
+    return canvas;
+  }, [printCanvas]);
   const texture = useMemo(() => {
     const canvasTexture = new THREE.CanvasTexture(printCanvas);
     canvasTexture.colorSpace = THREE.SRGBColorSpace;
@@ -790,6 +862,13 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
         const renderTexture = async () => {
           isUpdatingTexture.current = true;
           try {
+            const textureContext = printCanvas.getContext('2d');
+            const cleanContext = unblendedPrintCanvas.getContext('2d');
+            if (!textureContext || !cleanContext) return;
+            textureContext.setTransform(1, 0, 0, 1, 0, 0);
+            textureContext.globalCompositeOperation = 'copy';
+            textureContext.drawImage(unblendedPrintCanvas, 0, 0);
+            textureContext.globalCompositeOperation = 'source-over';
             const snapshots = adminArea ? (designViewSnapshots ?? []) : designViewsRef.current;
             if (!snapshots.length) {
               const liveArea3D = printArea?.printArea3D;
@@ -864,6 +943,11 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
                 renderFullTexture360(fabricCanvas, isActiveSnapshot ? printArea : snapshot.area, printCanvas, panoramic, objects, activeProjection, totalViews, printableSurfaceColor, hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface);
               }
             }
+            cleanContext.setTransform(1, 0, 0, 1, 0, 0);
+            cleanContext.globalCompositeOperation = 'copy';
+            cleanContext.drawImage(printCanvas, 0, 0);
+            cleanContext.globalCompositeOperation = 'source-over';
+            if (panoramic) softenPanoramicViewSeams(unblendedPrintCanvas, printCanvas, viewCount);
             if (textureRef.current) textureRef.current.needsUpdate = true;
           } catch (error) {
             console.error('[Product3DViewer] No se pudo actualizar la textura de impresión:', error);
@@ -909,7 +993,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, printAspectR
       window.removeEventListener('editor:component-color-change', handleComponentColorChanged);
       textureRef.current = null;
     };
-  }, [adminArea, designViewSnapshots, designViews, fabricCanvas, panoramic, transparentPrintSurface, partColors.body, printArea, printCanvas, printableSurfaceColor, texture]);
+  }, [adminArea, designViewSnapshots, designViews, fabricCanvas, panoramic, transparentPrintSurface, partColors.body, printArea, printCanvas, printableSurfaceColor, texture, unblendedPrintCanvas, viewCount]);
 
   useEffect(() => () => {
     snapshotObjectsCache.current.forEach(({ objects }) => {
@@ -1136,6 +1220,8 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
     });
     const findMesh = (name: string) => meshObjects.find((mesh) => matchesMeshName(mesh.name, name));
     const printableMesh = findMesh('printable');
+    const decalMesh = findMesh('decal');
+    const namedPrintMesh = findMesh('print');
     const bodyMesh = findMesh('body');
     const geometryMesh = findMesh('geometry_0');
     const mostDetailedMesh = meshObjects.reduce<THREE.Mesh | null>((best, mesh) => {
@@ -1143,7 +1229,10 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
       const bestVertexCount = best?.geometry.getAttribute('position')?.count ?? -1;
       return vertexCount > bestVertexCount ? mesh : best;
     }, null);
-    const printMesh = printableMesh ?? bodyMesh ?? geometryMesh ?? mostDetailedMesh ?? meshObjects[0] ?? null;
+    // `print` is the explicit printable shell in taza1.glb. Its coincident
+    // `decal` surface sits behind it, so assigning the canvas to `decal`
+    // leaves the design occluded by the untextured `print` shell.
+    const printMesh = printableMesh ?? namedPrintMesh ?? decalMesh ?? bodyMesh ?? geometryMesh ?? mostDetailedMesh ?? meshObjects[0] ?? null;
     const usesSecondaryPrintUv = Boolean(panelUvPrint && printMesh?.geometry.getAttribute('uv1'));
     if (panoramic && printMesh && !usesSecondaryPrintUv && !preserveBaseTexture) {
       const alignment = getMeshUvAngleOffset(printMesh);
@@ -1175,6 +1264,8 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
     const normalizedMeshName = (name: string) => name.trim().toLocaleLowerCase();
     const findExactMesh = (name: string) => meshes.find((mesh) => matchesMeshName(mesh.name, name));
     const printableMesh = findExactMesh('printable');
+    const decalMesh = findExactMesh('decal');
+    const namedPrintMesh = findExactMesh('print');
     const bodyMesh = findExactMesh('body');
     const geometryMesh = findExactMesh('geometry_0');
     const mostDetailedMesh = meshes.reduce<THREE.Mesh | null>((best, mesh) => {
@@ -1182,7 +1273,36 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
       const bestVertexCount = best?.geometry.getAttribute('position')?.count ?? -1;
       return vertexCount > bestVertexCount ? mesh : best;
     }, null);
-    const printMesh = printableMesh ?? bodyMesh ?? geometryMesh ?? mostDetailedMesh ?? meshes[0] ?? null;
+    // Prefer an explicitly named print surface over `decal`: some GLBs
+    // contain both at the same location and the print shell can occlude decal.
+    const printMesh = printableMesh ?? namedPrintMesh ?? decalMesh ?? bodyMesh ?? geometryMesh ?? mostDetailedMesh ?? meshes[0] ?? null;
+    // A few segmented drinkware GLBs export `decal` and `print` as two
+    // coincident shells. Keeping both visible causes depth fighting (white
+    // bands while orbiting or while the canvas texture is being refreshed).
+    // When their world bounds match, keep the explicitly selected print shell
+    // and hide only the duplicate decal shell in this cloned viewer scene.
+    if (namedPrintMesh && decalMesh && namedPrintMesh !== decalMesh) {
+      clonedScene.updateWorldMatrix(true, true);
+      const printBounds = new THREE.Box3().setFromObject(namedPrintMesh);
+      const decalBounds = new THREE.Box3().setFromObject(decalMesh);
+      const printSize = printBounds.getSize(new THREE.Vector3());
+      const decalSize = decalBounds.getSize(new THREE.Vector3());
+      const printCenter = printBounds.getCenter(new THREE.Vector3());
+      const decalCenter = decalBounds.getCenter(new THREE.Vector3());
+      const scale = Math.max(printSize.length(), 1e-6);
+      const sameBounds = printCenter.distanceTo(decalCenter) <= scale * 0.01
+        && Math.abs(printSize.x - decalSize.x) <= Math.max(printSize.x, 1e-6) * 0.01
+        && Math.abs(printSize.y - decalSize.y) <= Math.max(printSize.y, 1e-6) * 0.01
+        && Math.abs(printSize.z - decalSize.z) <= Math.max(printSize.z, 1e-6) * 0.01;
+      if (sameBounds) {
+        decalMesh.visible = false;
+        console.info('[Product3DViewer] Se ocultó la superficie decal duplicada para evitar franjas por z-fighting.', {
+          url,
+          printMesh: namedPrintMesh.name,
+          hiddenMesh: decalMesh.name,
+        });
+      }
+    }
     const normalizeMeshName = (name: string) => name.trim().toLocaleLowerCase();
     const enabledCustomColors = Object.entries(componentColors).filter(([meshName]) => enabledMeshNames.some((enabledName) => normalizeMeshName(enabledName) === normalizeMeshName(meshName)));
     const matchedMeshNames = new Set<string>();
@@ -1194,6 +1314,8 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
       if (!matchedMeshNames.has(meshName)) console.warn(`[Product3DViewer] No existe una malla llamada "${meshName}" en este GLB; revisa el nombre configurado en Admin.`, { url });
     });
     const selectionStrategy = printableMesh ? 'nombre exacto printable'
+      : namedPrintMesh ? 'nombre exacto print'
+      : decalMesh ? 'nombre exacto decal'
       : bodyMesh ? 'nombre exacto body'
         : geometryMesh ? 'nombre exacto geometry_0'
           : mostDetailedMesh ? 'malla con más vértices' : meshes[0] ? 'primera malla disponible' : 'sin mallas';
@@ -1211,8 +1333,8 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
       selectedMaterialMaps: printMesh ? (Array.isArray(printMesh.material) ? printMesh.material : [printMesh.material]).map((material) => Boolean((material as THREE.MeshStandardMaterial).map)) : [],
       meshes,
     });
-    if (printMesh && !printableMesh && !bodyMesh && !geometryMesh) {
-      console.warn('[Product3DViewer] No se encontró una malla llamada printable, body o geometry_0; se usará la malla con más vértices.', printMesh.name, selectionDetails);
+    if (printMesh && !printableMesh && !decalMesh && !namedPrintMesh && !bodyMesh && !geometryMesh) {
+      console.warn('[Product3DViewer] No se encontró una malla llamada printable, decal, print, body o geometry_0; se usará la malla con más vértices.', printMesh.name, selectionDetails);
     } else {
     }
     const usesSecondaryPrintUv = Boolean(panelUvPrint && printMesh?.geometry.getAttribute('uv1'));
