@@ -1289,7 +1289,12 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
       });
       mesh.material = Array.isArray(mesh.material) ? nextMaterials : nextMaterials[0];
       mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      // La superficie que recibe directamente el mapa de impresión no debe
+      // recibir sombras de sí misma: en cuerpos cilíndricos de alta densidad
+      // esto produce bandas de auto-sombreado visibles sobre el diseño.
+      // Sigue proyectando sombra al suelo y puede recibir sombras cuando usa
+      // una capa UV separada que conserva el material base del GLB.
+      mesh.receiveShadow = !(isPrintMesh && !usesSecondaryUvOverlay);
       if (usesSecondaryUvOverlay) {
         // Keep the GLB's original material map and TEXCOORD_0 for the shirt
         // fabric. Put the transparent print texture on a thin UV_1 overlay.
@@ -1606,7 +1611,21 @@ export default function Product3DViewer({ product, componentColors, enabledMeshN
       <WebGLDiagnostics />
       {!sceneBackgroundUrl && <color attach="background" args={[viewerBackgroundColor]} />}
       <ambientLight intensity={lighting.ambient} />
-      <directionalLight castShadow position={keyLightPosition} intensity={lighting.key} shadow-radius={lighting.softness} shadow-mapSize-width={1024} shadow-mapSize-height={1024} />
+      <directionalLight
+        castShadow
+        position={keyLightPosition}
+        intensity={lighting.key}
+        shadow-radius={lighting.softness}
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        ref={(light) => {
+          if (!light) return;
+          // Un pequeño sesgo y desplazamiento por normal evitan el acne de
+          // sombras en caras curvas sin perder la sombra que cae al suelo.
+          light.shadow.bias = -0.0001;
+          light.shadow.normalBias = 0.025;
+        }}
+      />
       <directionalLight position={[-4, 1, 2]} intensity={lighting.fill} color="#c4b5fd" />
       <ProductModel product={product} fabricCanvas={resolvedFabricCanvas} meshSettings={meshSettings} partColors={partColors} componentColors={viewerComponentColors} enabledMeshNames={viewerEnabledMeshes} adminArea={adminArea} designViewSnapshots={designViewSnapshots} hideSafeAreaOverlay={hideSafeAreaOverlay} hideModelFallback={hideModelFallback} safeAreaGuideColor={safeAreaGuideColor} onUvAngleOffsetChange={handleUvAngleOffsetChange} onUvAlignmentReady={handleUvAlignmentReady} />
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -1.55, 0]} receiveShadow>
