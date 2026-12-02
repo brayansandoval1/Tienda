@@ -42,8 +42,9 @@ def rebuild_cylindrical_uv(obj) -> tuple[int, int]:
     for point in points:
         a, b = radial_axes
         angle = math.atan2(point[b] - center[b], point[a] - center[a])
-        # Product3DViewer mirrors U when it maps the print texture. Reverse
-        # this cylindrical coordinate so lettering reads normally in 3D.
+        # Keep this mesh's angular direction explicit. Product3DViewer detects
+        # the UV direction per GLB and chooses the matching texture repeat sign,
+        # so this convention remains readable without changing other models.
         angles.append((-angle / (2.0 * math.pi)) % 1.0)
         heights.append((point[vertical_axis] - mins[vertical_axis]) / spans[vertical_axis])
 

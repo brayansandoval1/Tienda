@@ -725,7 +725,9 @@ function softenPanoramicViewSeams(source: HTMLCanvasElement, target: HTMLCanvasE
   const targetContext = target.getContext('2d');
   if (!sourceContext || !targetContext) return;
   const panelWidth = width / viewCount;
-  const band = Math.max(2, Math.min(18, Math.round(panelWidth * 0.012)));
+  // Corrige únicamente el borde de uno o dos píxeles en la unión UV. Un feather
+  // más ancho mezcla contenido de vistas vecinas y hace borrosos textos/logos.
+  const band = 1;
 
   try {
     const blendAt = (boundary: number) => {
@@ -948,7 +950,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, panoramaPrin
                 radius: liveArea3D.radius,
                 polygon: liveArea3D.nodes ?? liveArea3D.polygon,
               } : undefined;
-              renderFullTexture360(fabricCanvas, printArea, printCanvas, panoramic, undefined, liveProjection, totalViews, printableSurfaceColor, (panoramic && adminArea) || hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface, panoramaPrintRange);
+              renderFullTexture360(fabricCanvas, printArea, printCanvas, panoramic, undefined, liveProjection, totalViews, printableSurfaceColor, panoramic || hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface, panoramaPrintRange);
             } else {
               const context = printCanvas.getContext('2d');
               if (!context) return;
@@ -1007,7 +1009,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, panoramaPrin
                   radius: livePrintArea3D.radius,
                   polygon: livePrintArea3D.nodes ?? livePrintArea3D.polygon,
                 } : snapshot.projectionArea;
-                renderFullTexture360(fabricCanvas, isActiveSnapshot ? printArea : snapshot.area, printCanvas, panoramic, objects, activeProjection, totalViews, printableSurfaceColor, (panoramic && adminArea) || hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface, panoramaPrintRange);
+                renderFullTexture360(fabricCanvas, isActiveSnapshot ? printArea : snapshot.area, printCanvas, panoramic, objects, activeProjection, totalViews, printableSurfaceColor, panoramic || hideSafeAreaOverlay ? 'transparent' : safeAreaGuideColor ?? (adminArea ? '#ffffff' : '#22c55e'), transparentPrintSurface, panoramaPrintRange);
               }
             }
             if (panoramic) rotatePanoramicTexture(printCanvas, panoramaPrintOffsetPercent);
@@ -1131,7 +1133,7 @@ function PhoneCase({ texture, bodyColor }: { texture: THREE.CanvasTexture; bodyC
   </group>;
 }
 
-function resetTextureUvTransform(texture: THREE.CanvasTexture, panoramic: boolean, totalViews: number) {
+function resetTextureUvTransform(texture: THREE.CanvasTexture, panoramic: boolean, totalViews: number, repeatDirection: 1 | -1 = -1) {
   const image = texture.image as { width?: number; height?: number };
   const canvasWidth = image.width || DEFAULT_PRINT_TEXTURE_SIZE.width;
   const canvasHeight = image.height || DEFAULT_PRINT_TEXTURE_SIZE.height;
@@ -1148,10 +1150,10 @@ function resetTextureUvTransform(texture: THREE.CanvasTexture, panoramic: boolea
   // continuo ese borde; ClampToEdge estiraba una franja del mapa en la costura.
   texture.wrapS = panoramic ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
-  // El UV del GLB está orientado en sentido opuesto al lienzo. Invertimos U
-  // alrededor del centro para corregir el espejo sin invertir el eje vertical.
+  // La orientación U depende del desenvolvimiento de cada GLB. La detectamos
+  // en la malla imprimible y sólo invertimos los modelos cuyas UV lo requieren.
   texture.center.set(0.5, 0.5);
-  texture.repeat.set(-Math.abs(repeatX), 1.0);
+  texture.repeat.set(Math.sign(repeatDirection || -1) * Math.abs(repeatX), 1.0);
   // El panorama se dibuja de U=0 a U=1. Mantener el offset en cero evita
   // desplazar globalmente la costura; la cámara se alinea con cada segmento.
   texture.offset.set(0, 0);
@@ -1183,6 +1185,54 @@ function panoramicUvRange(mesh: THREE.Mesh) {
     span,
     hasOpenSeam: !hasUnwrappedRepeatSeam && minU > 0.001 && maxU >= 0.999 && span > 0.9,
   };
+}
+
+/**
+ * Detecta si U crece o decrece al avanzar alrededor de la superficie. Así el
+ * lienzo conserva el mismo sentido legible aunque cada GLB tenga UV distintas.
+ */
+function getMeshUvRepeatDirection(mesh: THREE.Mesh, uvAttributeName = 'uv'): 1 | -1 {
+  const positions = mesh.geometry.getAttribute('position');
+  const uv = mesh.geometry.getAttribute(uvAttributeName);
+  if (!positions?.count || !uv || positions.count !== uv.count) return -1;
+  mesh.updateWorldMatrix(true, false);
+  const bounds = new THREE.Box3().setFromObject(mesh);
+  const center = bounds.getCenter(new THREE.Vector3());
+  const world = new THREE.Vector3();
+  const angles = new Float32Array(positions.count);
+  for (let index = 0; index < positions.count; index += 1) {
+    world.fromBufferAttribute(positions, index).applyMatrix4(mesh.matrixWorld);
+    angles[index] = Math.atan2(world.x - center.x, world.z - center.z);
+  }
+
+  const index = mesh.geometry.index;
+  const triangleCount = index ? index.count / 3 : Math.floor(positions.count / 3);
+  let covariance = 0;
+  let weight = 0;
+  for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+    const vertices = [0, 1, 2].map((corner) => {
+      const offset = triangle * 3 + corner;
+      return index ? index.getX(offset) : offset;
+    });
+    for (let edge = 0; edge < 3; edge += 1) {
+      const a = vertices[edge];
+      const b = vertices[(edge + 1) % 3];
+      let deltaAngle = angles[b] - angles[a];
+      while (deltaAngle > Math.PI) deltaAngle -= Math.PI * 2;
+      while (deltaAngle < -Math.PI) deltaAngle += Math.PI * 2;
+      let deltaU = uv.getX(b) - uv.getX(a);
+      while (deltaU > 0.5) deltaU -= 1;
+      while (deltaU < -0.5) deltaU += 1;
+      const edgeWeight = Math.abs(deltaAngle);
+      if (edgeWeight < 1e-6 || Math.abs(deltaU) < 1e-7) continue;
+      covariance += deltaAngle * deltaU;
+      weight += edgeWeight * Math.abs(deltaU);
+    }
+  }
+  if (weight < 1e-8 || Math.abs(covariance) < weight * 0.01) return -1;
+  // Same-sign changes mean UV increases with angle; otherwise texture U must
+  // be mirrored so artwork reads in the same direction on every model.
+  return covariance > 0 ? 1 : -1;
 }
 
 function normalizePanoramicUvSeam(mesh: THREE.Mesh) {
@@ -1225,13 +1275,14 @@ function getMeshUvAngleOffset(mesh: THREE.Mesh) {
   let reverseSin = 0;
   let samples = 0;
   const worldPosition = new THREE.Vector3();
+  const repeatDirection = getMeshUvRepeatDirection(mesh);
   for (let index = 0; index < positions.count; index += 1) {
     worldPosition.fromBufferAttribute(positions, index).applyMatrix4(mesh.matrixWorld);
     const dx = worldPosition.x - center.x;
     const dz = worldPosition.z - center.z;
     if (dx * dx + dz * dz < 1e-8) continue;
     const rawU = range.hasOpenSeam ? (range.uv.getX(index) - range.minU) / range.span : range.uv.getX(index);
-    const textureU = 1 - rawU; // Coincide con repeat.x negativo y offset cero.
+    const textureU = repeatDirection > 0 ? rawU : 1 - rawU;
     const theta = Math.atan2(dx, dz);
     const forwardPhase = theta - 2 * Math.PI * textureU;
     const reversePhase = theta + 2 * Math.PI * textureU;
@@ -1407,6 +1458,9 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
     } else {
     }
     const usesSecondaryPrintUv = Boolean(panelUvPrint && printMesh?.geometry.getAttribute('uv1'));
+    const uvRepeatDirection = panoramic && printMesh
+      ? getMeshUvRepeatDirection(printMesh, usesSecondaryPrintUv ? 'uv1' : 'uv')
+      : -1;
     if (panoramic && printMesh && !usesSecondaryPrintUv && !preserveBaseTexture) normalizePanoramicUvSeam(printMesh);
     if (printMesh) {
       const uv = printMesh.geometry.getAttribute(usesSecondaryPrintUv ? 'uv1' : 'uv') as THREE.BufferAttribute | undefined;
@@ -1421,7 +1475,7 @@ function GLBModel({ url, texture, panoramic, preserveBaseTexture = false, panelU
         }
 
 
-        resetTextureUvTransform(texture, panoramic, viewCount);
+        resetTextureUvTransform(texture, panoramic, viewCount, uvRepeatDirection);
       } else {
         console.error(`[Product3DViewer] La malla "${printMesh.name}" no tiene UV; no se puede proyectar el diseño.`, { url });
       }
