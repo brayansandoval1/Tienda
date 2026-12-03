@@ -190,12 +190,14 @@ export default function ProductDetailPage() {
   // El primer render debe coincidir en servidor y navegador. Zustand puede
   // terminar la hidratación de localStorage antes de que este efecto se monte.
   const [hydrated, setHydrated] = useState(false);
+  const [adminPreview, setAdminPreview] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
   const [componentColors, setComponentColors] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    setAdminPreview(new URLSearchParams(window.location.search).get('adminPreview') === '1');
     if (useProductStore.persist.hasHydrated()) {
       setHydrated(true);
       return;
@@ -234,12 +236,14 @@ export default function ProductDetailPage() {
   const catalogPrintPart = colorableParts.find((part) => part.includeInPrint ?? isLikelyPrintSurfaceMesh(part.meshName));
   const selectedCatalogPrintColor = catalogPrintPart && componentColors[catalogPrintPart.meshName];
   const customizeParams = new URLSearchParams();
+  const isDraftPreview = Boolean(product?.publicationStatus === 'draft' && adminPreview);
   if (selectedCatalogPrintColor && catalogPrintPart) {
     customizeParams.set('mesh', catalogPrintPart.meshName);
     customizeParams.set('color', selectedCatalogPrintColor);
   }
   selectedOptionValues.forEach((selection) => customizeParams.set(`option.${selection.optionId}`, selection.valueId));
   customizeParams.set('quantity', String(quantity));
+  if (isDraftPreview) customizeParams.set('adminPreview', '1');
   // El editor debe partir del diseño curado que ve el cliente en el catálogo,
   // aunque exista un borrador vacío o antiguo guardado para este producto.
   if (product?.designTemplate?.viewIds?.length) customizeParams.set('catalogDesign', '1');
@@ -269,7 +273,7 @@ export default function ProductDetailPage() {
   };
 
   if (!hydrated) return <main className="grid min-h-screen place-items-center bg-[#fcfbff] text-sm text-slate-500">Cargando producto…</main>;
-  if (!product || product.isActive === false) return <main className="min-h-screen bg-[#fcfbff] text-slate-800"><StorefrontHeader /><CartDrawer /><section className="mx-auto grid min-h-[75vh] max-w-3xl place-items-center px-5 pt-24 text-center"><div><span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-violet-100 text-violet-600"><Box /></span><h1 className="mt-5 text-2xl font-semibold">Este producto no está disponible</h1><p className="mt-2 text-sm text-slate-500">Puede que haya sido retirado del catálogo.</p><Link href="/#catalogo" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-violet-700 px-5 py-3 text-sm font-semibold text-white">Volver al catálogo <ArrowLeft size={16} /></Link></div></section></main>;
+  if (!product || product.isActive === false || (product.publicationStatus === 'draft' && !adminPreview)) return <main className="min-h-screen bg-[#fcfbff] text-slate-800"><StorefrontHeader /><CartDrawer /><section className="mx-auto grid min-h-[75vh] max-w-3xl place-items-center px-5 pt-24 text-center"><div><span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-violet-100 text-violet-600"><Box /></span><h1 className="mt-5 text-2xl font-semibold">Este producto no está disponible</h1><p className="mt-2 text-sm text-slate-500">Puede que haya sido retirado del catálogo.</p><Link href="/#catalogo" className="mt-6 inline-flex items-center gap-2 rounded-xl bg-violet-700 px-5 py-3 text-sm font-semibold text-white">Volver al catálogo <ArrowLeft size={16} /></Link></div></section></main>;
 
   const description = product.description?.trim() || 'Un producto listo para convertirse en una pieza única. Explora el diseño y ajústalo a tu estilo.';
 
@@ -277,6 +281,7 @@ export default function ProductDetailPage() {
     <main className="min-h-screen bg-white text-slate-900">
       <StorefrontHeader />
       <CartDrawer />
+      {isDraftPreview && <div className="fixed left-1/2 top-20 z-40 -translate-x-1/2 rounded-full border border-amber-300 bg-amber-50 px-5 py-2 text-sm font-semibold text-amber-900 shadow-lg">Vista previa de borrador · no publicado</div>}
       <div className="mx-auto max-w-[1440px] px-4 pb-20 pt-24 sm:px-8 lg:px-12 lg:pt-28">
         <nav aria-label="Ruta de navegación" className="mb-6 flex flex-wrap items-center gap-2 text-sm text-slate-500">
           <Link href="/" className="transition hover:text-violet-700">Inicio</Link><ChevronRight size={15} />
@@ -308,9 +313,9 @@ export default function ProductDetailPage() {
             {minimumQuantity > 1 && <p className="mt-1 text-right text-xs text-slate-500">Pedido mínimo: {minimumQuantity} piezas</p>}
             <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-sm"><span className="text-slate-500">Subtotal estimado</span><strong className="text-slate-900">${total.toFixed(2)}</strong></div>
 
-            <button type="button" onClick={addProductToCart} className="mt-4 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-amber-300 px-6 py-4 text-base font-semibold text-slate-900 shadow-lg shadow-amber-200/50 transition hover:-translate-y-0.5 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-200">
+            {!isDraftPreview && <button type="button" onClick={addProductToCart} className="mt-4 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-amber-300 px-6 py-4 text-base font-semibold text-slate-900 shadow-lg shadow-amber-200/50 transition hover:-translate-y-0.5 hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-200">
               {addedToCart ? <><Check size={19} /> Agregado al carrito</> : <><PackageCheck size={19} /> Comprar producto</>}
-            </button>
+            </button>}
             <Link href={customizeHref} className="mt-3 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-indigo-800 px-6 py-4 text-base font-semibold text-white shadow-lg shadow-indigo-900/15 transition hover:-translate-y-0.5 hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-200">
               Personalizar este diseño <ArrowUpRight size={18} />
             </Link>

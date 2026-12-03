@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useProductStore, type Product } from '@/src/store/useProductStore';
 
 interface ProductSelectorProps {
@@ -17,7 +17,8 @@ export default function ProductSelector({
   onSelect,
 }: ProductSelectorProps) {
   const [internalId, setInternalId] = useState<string | undefined>(selectedId);
-  const products = useProductStore((state) => state.products);
+  const allProducts = useProductStore((state) => state.products);
+  const products = useMemo(() => allProducts.filter((product) => product.isActive !== false && product.publicationStatus !== 'draft'), [allProducts]);
 
   const activeId = selectedId ?? internalId;
 

@@ -27,7 +27,7 @@ function getCatalogPrintPart(product: Product) {
   return product.customizableParts?.find((part) => part.includeInPrint ?? isLikelyPrintSurfaceMesh(part.meshName));
 }
 
-function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewColor, colorPreviewActive, showColorPalette = true, onSelectPrintColor }: {
+function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewColor, colorPreviewActive, showColorPalette = true, adminPreview = false, onSelectPrintColor }: {
   product: CatalogProduct;
   favorite: boolean;
   onToggleFavorite: (id: string) => void;
@@ -35,6 +35,7 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
   previewColor?: string;
   colorPreviewActive: boolean;
   showColorPalette?: boolean;
+  adminPreview?: boolean;
   onSelectPrintColor: (color: string) => void;
 }) {
   const [imageIndex, setImageIndex] = useState(0);
@@ -56,12 +57,15 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
   const detailHref = canColorModel && printPart && printColor
     ? `/producto/${product.id}?mesh=${encodeURIComponent(printPart.meshName)}&color=${encodeURIComponent(printColor)}`
     : `/producto/${product.id}`;
+  const previewDetailHref = adminPreview && product.publicationStatus === 'draft'
+    ? `${detailHref}${detailHref.includes('?') ? '&' : '?'}adminPreview=1`
+    : detailHref;
 
   useEffect(() => setImageIndex(0), [product.catalogImages]);
 
   return (
     <article className="group relative overflow-hidden rounded-[1.6rem] border border-white bg-white/85 p-2 shadow-[0_15px_40px_rgba(109,88,150,.08)] transition duration-300 hover:-translate-y-1.5 hover:border-violet-200 hover:shadow-[0_24px_55px_rgba(139,92,246,.16)]">
-      <Link href={detailHref} aria-label={`Ver detalles de ${product.name}`} className="block">
+      <Link href={previewDetailHref} aria-label={`Ver detalles de ${product.name}`} className="block">
         <div className="relative aspect-[4/3] overflow-hidden rounded-[1.2rem] bg-[radial-gradient(circle_at_50%_18%,rgba(221,214,254,.9),transparent_34%),linear-gradient(145deg,#fff9fc,#f2eeff_62%,#e9f4ff)] sm:aspect-[1.08]">
           {colorPreviewActive && printPart ? (
             <ProductCatalog3DPreview
@@ -131,6 +135,11 @@ export default function ProductCatalog() {
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [printColors, setPrintColors] = useState<Record<string, string>>({});
   const [activeColorPreviewId, setActiveColorPreviewId] = useState<string | null>(null);
+  const [previewProductId, setPreviewProductId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPreviewProductId(new URLSearchParams(window.location.search).get('previewProduct'));
+  }, []);
 
   useEffect(() => {
     try {
@@ -140,18 +149,18 @@ export default function ProductCatalog() {
   }, []);
 
   const categories = useMemo(() => [...new Set(products
-    .filter((product) => product.isActive !== false)
+    .filter((product) => product.isActive !== false && (product.publicationStatus !== 'draft' || product.id === previewProductId))
     .map((product) => product.category.trim())
-    .filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es-MX')), [products]);
+    .filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es-MX')), [products, previewProductId]);
 
   const visibleProducts = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('es-MX');
     return products
-      .filter((product) => product.isActive !== false)
+      .filter((product) => product.isActive !== false && (product.publicationStatus !== 'draft' || product.id === previewProductId))
       .filter((product) => category === 'Todos' || product.category.trim() === category)
       .filter((product) => !needle || `${product.name} ${product.category}`.toLocaleLowerCase('es-MX').includes(needle))
       .map((product) => ({ ...product, catalogImages: getProductImages(product) }));
-  }, [category, products, query]);
+  }, [category, products, query, previewProductId]);
 
   const toggleFavorite = (productId: string) => {
     const nextFavorites = favoriteIds.includes(productId)
@@ -190,6 +199,7 @@ export default function ProductCatalog() {
     previewColor={printColors[product.id]}
     colorPreviewActive={allowLiveColorPreview && activeColorPreviewId === product.id}
     showColorPalette={allowLiveColorPreview}
+    adminPreview={Boolean(previewProductId && product.id === previewProductId)}
     onSelectPrintColor={(color) => selectPrintColor(product, color)}
   />;
 
@@ -200,7 +210,8 @@ export default function ProductCatalog() {
   return <>
     <section id="catalogo" className="premium-grid relative scroll-mt-24 overflow-hidden bg-[#fdfaff] px-5 py-24 sm:px-8 lg:px-12">
       <div className="pointer-events-none absolute left-1/2 top-0 h-96 w-96 -translate-x-1/2 rounded-full bg-violet-200/35 blur-[110px]" />
-      <div className="relative mx-auto max-w-7xl">
+        <div className="relative mx-auto max-w-7xl">
+        {previewProductId && products.some((product) => product.id === previewProductId && product.publicationStatus === 'draft') && <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"><strong>Vista previa de borrador:</strong> solo se muestra en este navegador; todavía no está publicado en el catálogo.</div>}
         <div className="flex flex-col gap-7 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[.24em] text-violet-500">Catálogo de productos</p>

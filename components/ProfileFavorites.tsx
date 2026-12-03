@@ -20,7 +20,7 @@ export default function ProfileFavorites() {
     setLoaded(true);
   }, []);
 
-  const favorites = useMemo(() => products.filter((product) => product.isActive !== false && favoriteIds.includes(product.id)), [favoriteIds, products]);
+  const favorites = useMemo(() => products.filter((product) => product.isActive !== false && product.publicationStatus !== 'draft' && favoriteIds.includes(product.id)), [favoriteIds, products]);
 
   const removeFavorite = (productId: string) => {
     const next = favoriteIds.filter((id) => id !== productId);

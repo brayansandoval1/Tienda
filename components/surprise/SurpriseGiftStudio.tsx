@@ -131,7 +131,7 @@ export default function SurpriseGiftStudio() {
   }, [ribbonColors, ribbonColorId]);
 
   useEffect(() => {
-    const refreshSavedProducts = () => setSavedProducts(products.filter((product) => Boolean(getDraft(product.id))));
+    const refreshSavedProducts = () => setSavedProducts(products.filter((product) => product.isActive !== false && product.publicationStatus !== 'draft' && Boolean(getDraft(product.id))));
     refreshSavedProducts();
     const refreshOnReturn = () => { if (document.visibilityState === 'visible') refreshSavedProducts(); };
     window.addEventListener('storage', refreshSavedProducts);

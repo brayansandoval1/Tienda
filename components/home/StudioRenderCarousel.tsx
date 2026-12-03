@@ -16,7 +16,7 @@ const fullPreviewArea = {
 export default function StudioRenderCarousel() {
   const products = useProductStore((state) => state.products);
   const slides = useMemo<StudioSlide[]>(() => products
-    .filter((product) => product.isActive !== false)
+    .filter((product) => product.isActive !== false && product.publicationStatus !== 'draft')
     // Para aislar realmente el producto hace falta su geometría 3D. Las
     // portadas/mockups son escenas planas y volverían a traer sus fondos.
     .filter((product) => Boolean(product.model3dUrl?.trim())), [products]);

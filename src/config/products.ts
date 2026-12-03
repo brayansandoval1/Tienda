@@ -209,6 +209,8 @@ export const isLikelyPrintSurfaceMesh = (meshName: string) => /(?:^|[\s_.-])(pri
 
 export interface Product {
   id: string;
+  /** Borradores visibles solo mediante enlaces de vista previa desde Administración. */
+  publicationStatus?: 'draft' | 'published';
   /** Controla si el producto aparece disponible en el catálogo público. */
   isActive?: boolean;
   /** Portada lifestyle lista para el catálogo (producto + diseño + escena). */
