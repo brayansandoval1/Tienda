@@ -234,6 +234,8 @@ export interface Product {
   catalogSceneLighting?: { ambient: number; key: number; fill: number; shadow: number; softness: number; azimuth: number; height: number };
   /** Ajuste de cámara para encajar la perspectiva del modelo con la escena catálogo. */
   catalogSceneCameraOffset?: number;
+  /** Rotación XYZ del modelo en la escena de portada, en grados. */
+  catalogSceneModelRotation?: { x: number; y: number; z: number };
   /** Posición y escala de la capa transparente frontal sobre la escena. */
   catalogForegroundPlacement?: { x: number; y: number; scale: number };
   /** Habilita el lienzo de diseño continuo para productos envolventes. */

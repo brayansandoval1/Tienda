@@ -33,6 +33,18 @@ type MeshInspectionState = { status: 'idle' | 'loading' | 'success' | 'error'; m
 
 const REFERENCE_WIDTH = 800;
 const REFERENCE_HEIGHT = 800;
+const normalizeCameraAngle = (angle: number) => {
+  const numericAngle = Number(angle) || 0;
+  const normalized = ((numericAngle % 360) + 360) % 360;
+  // Conserva el extremo visual del deslizador; el visor lo interpreta como
+  // la misma orientación que 0°.
+  return normalized === 0 && numericAngle > 0 ? 360 : normalized;
+};
+const normalizeModelRotation = (rotation?: { x?: number; y?: number; z?: number }) => ({
+  x: Math.max(0, Math.min(360, Number.isFinite(Number(rotation?.x)) ? Number(rotation?.x) : 0)),
+  y: Math.max(0, Math.min(360, Number.isFinite(Number(rotation?.y)) ? Number(rotation?.y) : 0)),
+  z: Math.max(0, Math.min(360, Number.isFinite(Number(rotation?.z)) ? Number(rotation?.z) : 0)),
+});
 // En productos nuevos (y antiguos sin configuración explícita) mostramos un
 // solo tono inicial. Los demás se agregan manualmente desde Diseño base.
 const DEFAULT_CATALOG_COLORS = PRODUCT_COLOR_PALETTE.slice(0, 1).map(({ name, color }) => ({ name, color }));
@@ -270,6 +282,7 @@ export default function AdminProductEditor() {
   const [catalogModelPlacement, setCatalogModelPlacement] = useState({ x: 0, y: 0, scale: 1 });
   const [catalogSceneLighting, setCatalogSceneLighting] = useState(DEFAULT_CATALOG_SCENE_LIGHTING);
   const [catalogSceneCameraOffset, setCatalogSceneCameraOffset] = useState(0);
+  const [catalogSceneModelRotation, setCatalogSceneModelRotation] = useState({ x: 0, y: 0, z: 0 });
   const [catalogForegroundUrl, setCatalogForegroundUrl] = useState('');
   const [catalogForegroundPlacement, setCatalogForegroundPlacement] = useState({ x: 0, y: 0, scale: 1 });
   const modelFileInputRef = useRef<HTMLInputElement>(null);
@@ -508,8 +521,8 @@ export default function AdminProductEditor() {
   });
   const handleAddView = () => setForm((current) => { const next = [...current.views, createViewForm(current.views.length)]; setActiveTab(next.length - 1); return { ...current, views: next }; });
   const removeView = (index: number) => setForm((current) => ({ ...current, views: current.views.filter((_, viewIndex) => viewIndex !== index) }));
-  const resetForm = () => { setSelectedId(null); setForm(emptyForm()); setPanoramaPrintRange({ startPercent: 0, endPercent: 100 }); setPanoramaPrintOffsetPercent(0); setDesignTemplate(undefined); setCatalogCoverUrl(''); setCatalogCoverModelPlacement({ x: 0, y: 0, scale: 1 }); setCatalogCoverViewPose(undefined); setCatalogCoverForegroundPlacement({ x: 0, y: 0, scale: 1 }); setCatalogCoverSceneUrl(''); setCatalogCoverForegroundUrl(''); setCatalogSceneUrl(''); setCatalogModelPlacement({ x: 0, y: 0, scale: 1 }); setCatalogSceneLighting(DEFAULT_CATALOG_SCENE_LIGHTING); setCatalogSceneCameraOffset(0); setCatalogForegroundUrl(''); setCatalogForegroundPlacement({ x: 0, y: 0, scale: 1 }); setTemplateMessage(''); setLocalGLBFile(null); setMeshInspection({ status: 'idle', message: '', meshes: [] }); setActiveTab(0); setActiveProductFormTab('basics'); };
-  const handleSelect = (product: Product) => { setSelectedId(product.id); setForm(toForm(product)); setPanoramaPrintRange(product.panoramaPrintRange ?? { startPercent: 0, endPercent: 100 }); setPanoramaPrintOffsetPercent(product.panoramaPrintOffsetPercent ?? 0); setDesignTemplate(product.designTemplate); setCatalogSceneUrl(product.catalogSceneUrl ?? (!product.catalogSceneUrl ? product.catalogCoverUrl ?? '' : '')); setCatalogCoverUrl(product.catalogSceneUrl ? product.catalogCoverUrl ?? '' : ''); setCatalogModelPlacement(product.catalogModelPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogSceneLighting({ ...DEFAULT_CATALOG_SCENE_LIGHTING, ...product.catalogSceneLighting }); setCatalogSceneCameraOffset(product.catalogSceneCameraOffset ?? 0); setCatalogForegroundUrl(product.catalogForegroundUrl ?? ''); setCatalogForegroundPlacement(product.catalogForegroundPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogCoverModelPlacement(product.catalogCoverModelPlacement ?? product.catalogModelPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogCoverViewPose(product.catalogCoverViewPose); setCatalogCoverForegroundPlacement(product.catalogCoverForegroundPlacement ?? product.catalogForegroundPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogCoverSceneUrl(product.catalogCoverSceneUrl ?? product.catalogSceneUrl ?? ''); setCatalogCoverForegroundUrl(product.catalogCoverForegroundUrl ?? product.catalogForegroundUrl ?? ''); setTemplateMessage(''); setLocalGLBFile(null); setMeshInspection({ status: 'idle', message: '', meshes: [] }); setActiveTab(0); setActiveProductFormTab('basics'); };
+  const resetForm = () => { setSelectedId(null); setForm(emptyForm()); setPanoramaPrintRange({ startPercent: 0, endPercent: 100 }); setPanoramaPrintOffsetPercent(0); setDesignTemplate(undefined); setCatalogCoverUrl(''); setCatalogCoverModelPlacement({ x: 0, y: 0, scale: 1 }); setCatalogCoverViewPose(undefined); setCatalogCoverForegroundPlacement({ x: 0, y: 0, scale: 1 }); setCatalogCoverSceneUrl(''); setCatalogCoverForegroundUrl(''); setCatalogSceneUrl(''); setCatalogModelPlacement({ x: 0, y: 0, scale: 1 }); setCatalogSceneLighting(DEFAULT_CATALOG_SCENE_LIGHTING); setCatalogSceneCameraOffset(0); setCatalogSceneModelRotation({ x: 0, y: 0, z: 0 }); setCatalogForegroundUrl(''); setCatalogForegroundPlacement({ x: 0, y: 0, scale: 1 }); setTemplateMessage(''); setLocalGLBFile(null); setMeshInspection({ status: 'idle', message: '', meshes: [] }); setActiveTab(0); setActiveProductFormTab('basics'); };
+  const handleSelect = (product: Product) => { setSelectedId(product.id); setForm(toForm(product)); setPanoramaPrintRange(product.panoramaPrintRange ?? { startPercent: 0, endPercent: 100 }); setPanoramaPrintOffsetPercent(product.panoramaPrintOffsetPercent ?? 0); setDesignTemplate(product.designTemplate); setCatalogSceneUrl(product.catalogSceneUrl ?? (!product.catalogSceneUrl ? product.catalogCoverUrl ?? '' : '')); setCatalogCoverUrl(product.catalogSceneUrl ? product.catalogCoverUrl ?? '' : ''); setCatalogModelPlacement(product.catalogModelPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogSceneLighting({ ...DEFAULT_CATALOG_SCENE_LIGHTING, ...product.catalogSceneLighting }); setCatalogSceneCameraOffset(normalizeCameraAngle(product.catalogSceneCameraOffset ?? 0)); setCatalogSceneModelRotation(normalizeModelRotation(product.catalogSceneModelRotation)); setCatalogForegroundUrl(product.catalogForegroundUrl ?? ''); setCatalogForegroundPlacement(product.catalogForegroundPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogCoverModelPlacement(product.catalogCoverModelPlacement ?? product.catalogModelPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogCoverViewPose(product.catalogCoverViewPose); setCatalogCoverForegroundPlacement(product.catalogCoverForegroundPlacement ?? product.catalogForegroundPlacement ?? { x: 0, y: 0, scale: 1 }); setCatalogCoverSceneUrl(product.catalogCoverSceneUrl ?? product.catalogSceneUrl ?? ''); setCatalogCoverForegroundUrl(product.catalogCoverForegroundUrl ?? product.catalogForegroundUrl ?? ''); setTemplateMessage(''); setLocalGLBFile(null); setMeshInspection({ status: 'idle', message: '', meshes: [] }); setActiveTab(0); setActiveProductFormTab('basics'); };
   const importDesignTemplate = async () => {
     if (!selectedId) { setTemplateMessage('Guarda primero el producto para poder preparar su diseño base.'); return; }
     const draft = getDraft(selectedId);
@@ -578,7 +591,12 @@ export default function AdminProductEditor() {
     setCatalogCoverUrl('');
   };
   const updateCatalogSceneCameraOffset = (value: number) => {
-    setCatalogSceneCameraOffset(value);
+    setCatalogSceneCameraOffset(normalizeCameraAngle(value));
+    setCatalogCoverUrl('');
+  };
+  const updateCatalogSceneModelRotation = (axis: 'x' | 'y' | 'z', value: number) => {
+    const angle = Math.max(0, Math.min(360, Number.isFinite(value) ? value : 0));
+    setCatalogSceneModelRotation((current) => ({ ...current, [axis]: angle }));
     setCatalogCoverUrl('');
   };
   const updateCatalogForegroundPlacement = (field: 'x' | 'y' | 'scale', value: string) => {
@@ -647,7 +665,7 @@ export default function AdminProductEditor() {
           scale: Math.max(0.5, Math.min(4, source.scale)),
         };
       })() } : {}),
-      ...(catalogSceneUrl.trim() ? { catalogSceneLighting, catalogSceneCameraOffset } : {}),
+      ...(catalogSceneUrl.trim() ? { catalogSceneLighting, catalogSceneCameraOffset, catalogSceneModelRotation: normalizeModelRotation(catalogSceneModelRotation) } : {}),
       ...(catalogForegroundUrl.trim() ? { catalogForegroundUrl: catalogForegroundUrl.trim() } : {}),
       ...(catalogForegroundUrl.trim() ? { catalogForegroundPlacement: { x: Math.max(-40, Math.min(40, catalogForegroundPlacement.x)), y: Math.max(-40, Math.min(40, catalogForegroundPlacement.y)), scale: Math.max(0.5, Math.min(1.8, catalogForegroundPlacement.scale)) } } : {}),
       name: form.name.trim(),
@@ -882,7 +900,7 @@ export default function AdminProductEditor() {
             {catalogSceneUrl && <>
               <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.85fr)]">
                 <div className="min-w-0">
-                  {adminArea && adminPreviewProduct.model3dUrl ? <div className="mb-6"><h3 className="mb-2 text-sm font-semibold text-slate-800">Vista previa final fija · {activeView?.name}</h3>{hasAssignedDesignForActiveView ? <CatalogScenePreview product={adminPreviewProduct} safeArea={adminArea} viewIndex={activeIndex} sceneUrl={catalogSceneUrl} placement={catalogModelPlacement} foregroundUrl={catalogForegroundUrl} foregroundPlacement={catalogForegroundPlacement} sceneLighting={catalogSceneLighting} sceneCameraOffset={catalogSceneCameraOffset} onPlacementScaleChange={(scale) => updateCatalogModelPlacement('scale', String(scale))} onCapture={(image, modelFrame, foregroundFrame, viewPose, sourceScene, sourceForeground) => { setCatalogCoverUrl(image); setCatalogModelPlacement(modelFrame); setCatalogCoverModelPlacement(modelFrame); setCatalogCoverForegroundPlacement(foregroundFrame); setCatalogCoverViewPose(viewPose); setCatalogCoverSceneUrl(sourceScene); setCatalogCoverForegroundUrl(sourceForeground ?? ''); }} /> : <CatalogSceneWaitingPreview sceneUrl={catalogSceneUrl} />}</div> : <p className="mb-6 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">Para previsualizar la composición, configura el modelo 3D, una zona imprimible y un diseño base para la vista.</p>}
+                  {adminArea && adminPreviewProduct.model3dUrl ? <div className="mb-6"><h3 className="mb-2 text-sm font-semibold text-slate-800">Vista previa final fija · {activeView?.name}</h3>{hasAssignedDesignForActiveView ? <CatalogScenePreview product={adminPreviewProduct} safeArea={adminArea} viewIndex={activeIndex} sceneUrl={catalogSceneUrl} placement={catalogModelPlacement} foregroundUrl={catalogForegroundUrl} foregroundPlacement={catalogForegroundPlacement} sceneLighting={catalogSceneLighting} sceneCameraOffset={catalogSceneCameraOffset} modelRotation={catalogSceneModelRotation} onPlacementScaleChange={(scale) => updateCatalogModelPlacement('scale', String(scale))} onCapture={(image, modelFrame, foregroundFrame, viewPose, sourceScene, sourceForeground) => { setCatalogCoverUrl(image); setCatalogModelPlacement(modelFrame); setCatalogCoverModelPlacement(modelFrame); setCatalogCoverForegroundPlacement(foregroundFrame); setCatalogCoverViewPose(viewPose); setCatalogCoverSceneUrl(sourceScene); setCatalogCoverForegroundUrl(sourceForeground ?? ''); }} /> : <CatalogSceneWaitingPreview sceneUrl={catalogSceneUrl} />}</div> : <p className="mb-6 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-600">Para previsualizar la composición, configura el modelo 3D, una zona imprimible y un diseño base para la vista.</p>}
                   {catalogCoverUrl && <div className="mb-6 max-w-xl rounded-xl border border-emerald-200 bg-emerald-50 p-3"><p className="mb-2 text-sm font-semibold text-emerald-900">Portada que se publicará en el catálogo</p><img src={catalogCoverUrl} alt="Portada compuesta del producto" className="max-h-80 w-full rounded-lg object-cover" /></div>}
                 </div>
                 <aside className="min-w-0 space-y-4 rounded-xl border border-slate-200 bg-slate-50/90 p-4 shadow-sm xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
@@ -897,7 +915,7 @@ export default function AdminProductEditor() {
                       <Field className="col-span-2" label="Capa frontal · escala" type="number" min="0.5" max="1.8" step="0.05" value={String(catalogForegroundPlacement.scale)} onChange={(value) => updateCatalogForegroundPlacement('scale', value)} />
                     </>}
                   </div>
-                  <CatalogSceneLightingControls value={catalogSceneLighting} cameraOffset={catalogSceneCameraOffset} onChange={updateCatalogSceneLighting} onCameraOffsetChange={updateCatalogSceneCameraOffset} />
+                  <CatalogSceneLightingControls value={catalogSceneLighting} cameraOffset={catalogSceneCameraOffset} modelRotation={catalogSceneModelRotation} onChange={updateCatalogSceneLighting} onCameraOffsetChange={updateCatalogSceneCameraOffset} onModelRotationChange={updateCatalogSceneModelRotation} />
                   {adminArea && adminPreviewProduct.model3dUrl && <p className="text-xs leading-5 text-slate-500">Al cambiar el encuadre o la luz, vuelve a guardar la portada compuesta.</p>}
                 </aside>
               </div>
@@ -948,15 +966,27 @@ function summarizeCatalogDesignObjects(objects: unknown[]) {
   });
 }
 
-function CatalogSceneLightingControls({ value, cameraOffset, onChange, onCameraOffsetChange }: { value: typeof DEFAULT_CATALOG_SCENE_LIGHTING; cameraOffset: number; onChange: (patch: Partial<typeof DEFAULT_CATALOG_SCENE_LIGHTING>) => void; onCameraOffsetChange: (value: number) => void }) {
+function CatalogSceneLightingControls({ value, cameraOffset, modelRotation, onChange, onCameraOffsetChange, onModelRotationChange }: { value: typeof DEFAULT_CATALOG_SCENE_LIGHTING; cameraOffset: number; modelRotation: { x: number; y: number; z: number }; onChange: (patch: Partial<typeof DEFAULT_CATALOG_SCENE_LIGHTING>) => void; onCameraOffsetChange: (value: number) => void; onModelRotationChange: (axis: 'x' | 'y' | 'z', value: number) => void }) {
   return <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3">
     <h3 className="text-sm font-semibold text-slate-800">Integrar iluminación y perspectiva</h3>
     <p className="mt-1 text-xs leading-5 text-slate-600">Ajusta la luz, la sombra y el ángulo del modelo para acercarlos a los de la escena. Al cambiar estos valores, vuelve a guardar la portada fija.</p>
     <div className="mt-3 grid gap-x-5 gap-y-1 sm:grid-cols-2">
       <label className="block text-xs font-semibold text-slate-600">
-        <span className="mb-1 flex justify-between">Ángulo de cámara <span className="font-mono text-slate-500">{cameraOffset.toFixed(0)}°</span></span>
-        <input type="range" min={-30} max={30} step={1} value={cameraOffset} onChange={(event) => onCameraOffsetChange(Number(event.target.value))} className="w-full accent-indigo-600" />
+        <span className="mb-1 flex justify-between">Ángulo de cámara <span className="font-mono text-slate-500">{normalizeCameraAngle(cameraOffset).toFixed(0)}°</span></span>
+        <input type="range" min={0} max={360} step={1} value={normalizeCameraAngle(cameraOffset)} onChange={(event) => onCameraOffsetChange(Number(event.target.value))} className="w-full accent-indigo-600" aria-label="Ángulo de cámara de 0 a 360 grados" />
       </label>
+      <div className="mt-2 rounded-lg border border-violet-200 bg-white/80 p-3 sm:col-span-2">
+        <p className="text-xs font-semibold text-slate-700">Orientación del modelo · 3 ejes</p>
+        <p className="mt-1 text-[11px] leading-4 text-slate-500">Inclina o voltea el objeto completo. X inclina hacia delante/atrás, Y lo gira y Z lo ladea. Usa 180° para invertir un eje.</p>
+        <div className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-3">
+          {([['x', 'Inclinar X'], ['y', 'Girar Y'], ['z', 'Ladear Z']] as const).map(([axis, label]) => (
+            <label key={axis} className="block text-xs font-semibold text-slate-600">
+              <span className="mb-1 flex justify-between">{label}<span className="font-mono text-slate-500">{modelRotation[axis].toFixed(0)}°</span></span>
+              <input type="range" min={0} max={360} step={1} value={modelRotation[axis]} onChange={(event) => onModelRotationChange(axis, Number(event.target.value))} className="w-full accent-violet-600" aria-label={`${label}, de 0 a 360 grados`} />
+            </label>
+          ))}
+        </div>
+      </div>
       {([
         ['ambient', 'Luz ambiental', 0, 2, 0.05],
         ['key', 'Luz principal', 0, 3, 0.05],
@@ -972,11 +1002,11 @@ function CatalogSceneLightingControls({ value, cameraOffset, onChange, onCameraO
         </label>
       ))}
     </div>
-    <button type="button" onClick={() => { onChange(DEFAULT_CATALOG_SCENE_LIGHTING); onCameraOffsetChange(0); }} className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Restablecer luz y perspectiva</button>
+    <button type="button" onClick={() => { onChange(DEFAULT_CATALOG_SCENE_LIGHTING); onCameraOffsetChange(0); onModelRotationChange('x', 0); onModelRotationChange('y', 0); onModelRotationChange('z', 0); }} className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Restablecer luz, perspectiva y orientación</button>
   </div>;
 }
 
-function CatalogScenePreview({ product, safeArea, viewIndex, sceneUrl, placement, foregroundUrl, foregroundPlacement, sceneLighting, sceneCameraOffset, onPlacementScaleChange, onCapture }: { product: Product; safeArea: PrintAreaBounds; viewIndex: number; sceneUrl: string; placement: { x: number; y: number; scale: number }; foregroundUrl?: string; foregroundPlacement: { x: number; y: number; scale: number }; sceneLighting: typeof DEFAULT_CATALOG_SCENE_LIGHTING; sceneCameraOffset: number; onPlacementScaleChange: (scale: number) => void; onCapture: (image: string, modelPlacement: { x: number; y: number; scale: number }, foregroundPlacement: { x: number; y: number; scale: number }, viewPose: Draft3DViewPose | undefined, sceneUrl: string, foregroundUrl?: string) => void }) {
+function CatalogScenePreview({ product, safeArea, viewIndex, sceneUrl, placement, foregroundUrl, foregroundPlacement, sceneLighting, sceneCameraOffset, modelRotation, onPlacementScaleChange, onCapture }: { product: Product; safeArea: PrintAreaBounds; viewIndex: number; sceneUrl: string; placement: { x: number; y: number; scale: number }; foregroundUrl?: string; foregroundPlacement: { x: number; y: number; scale: number }; sceneLighting: typeof DEFAULT_CATALOG_SCENE_LIGHTING; sceneCameraOffset: number; modelRotation: { x: number; y: number; z: number }; onPlacementScaleChange: (scale: number) => void; onCapture: (image: string, modelPlacement: { x: number; y: number; scale: number }, foregroundPlacement: { x: number; y: number; scale: number }, viewPose: Draft3DViewPose | undefined, sceneUrl: string, foregroundUrl?: string) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [designCanvas, setDesignCanvas] = useState<FabricCanvasLike | undefined>();
   const [designViewSnapshots, setDesignViewSnapshots] = useState<PrintViewSnapshot[]>([]);
@@ -1125,5 +1155,5 @@ function CatalogScenePreview({ product, safeArea, viewIndex, sceneUrl, placement
     } finally { setCapturing(false); }
   };
 
-  return <div ref={containerRef} className="space-y-2"><div className="h-[420px] overflow-hidden rounded-xl border border-slate-200 bg-slate-100"><Product3DViewer product={product} componentColors={{}} enabledMeshNames={[]} showSafeAreaGuide safeArea={safeArea} activeViewIndex={viewIndex} activeViewName={product.views[viewIndex]?.name} sceneBackgroundUrl={sceneUrl} scene3DPlacement={placement} sceneForegroundUrl={foregroundUrl} sceneForegroundPlacement={foregroundPlacement} sceneLighting={sceneLighting} sceneCameraOffset={sceneCameraOffset} designCanvas={designCanvas} designViewSnapshots={designViewSnapshots} viewPose={designViewPose} onPreviewZoomChange={onPlacementScaleChange} staticView /></div><div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-xs text-slate-600">{status}</p><button type="button" disabled={!designCanvas || capturing} onClick={() => void captureCover()} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-wait disabled:opacity-50">{capturing ? 'Generando portada…' : 'Guardar esta vista como portada fija'}</button></div></div>;
+  return <div ref={containerRef} className="space-y-2"><div className="h-[420px] overflow-hidden rounded-xl border border-slate-200 bg-slate-100"><Product3DViewer product={product} componentColors={{}} enabledMeshNames={[]} showSafeAreaGuide safeArea={safeArea} activeViewIndex={viewIndex} activeViewName={product.views[viewIndex]?.name} sceneBackgroundUrl={sceneUrl} scene3DPlacement={placement} sceneForegroundUrl={foregroundUrl} sceneForegroundPlacement={foregroundPlacement} sceneLighting={sceneLighting} sceneCameraOffset={sceneCameraOffset} sceneModelRotation={modelRotation} designCanvas={designCanvas} designViewSnapshots={designViewSnapshots} viewPose={designViewPose} onPreviewZoomChange={onPlacementScaleChange} staticView /></div><div className="flex flex-wrap items-center justify-between gap-3"><p role="status" className="text-xs text-slate-600">{status}</p><button type="button" disabled={!designCanvas || capturing} onClick={() => void captureCover()} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-wait disabled:opacity-50">{capturing ? 'Generando portada…' : 'Guardar esta vista como portada fija'}</button></div></div>;
 }
