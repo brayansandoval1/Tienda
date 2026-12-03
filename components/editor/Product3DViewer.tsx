@@ -68,6 +68,7 @@ const DEFAULT_PRINT_TEXTURE_SIZE = {
 };
 const projectionDiagnosticTimes = new Map<string, number>();
 const catalogProjectionLogTimes = new Map<string, number>();
+const panoramaSeamDiagnosticTimes = new Map<string, number>();
 
 function paintDesignBackground(context: CanvasRenderingContext2D, raw: string | undefined, x: number, y: number, width: number, height: number) {
   const background = decodeDesignBackground(raw);
@@ -698,7 +699,7 @@ function renderFullTexture360(fabricCanvas: FabricCanvasLike, area: PrintAreaBou
   context.restore();
 }
 
-/** Softens only the preview texture where adjacent panoramic views meet. */
+/** Rotates the completed panorama so its print start aligns with the model. */
 function rotatePanoramicTexture(canvas: HTMLCanvasElement, offsetPercent = 0) {
   const offset = ((Number(offsetPercent) % 100) + 100) % 100;
   if (offset < 0.01 || canvas.width < 2) return;
@@ -717,66 +718,101 @@ function rotatePanoramicTexture(canvas: HTMLCanvasElement, offsetPercent = 0) {
   targetContext.drawImage(source, canvas.width - shift, 0, shift, canvas.height, 0, 0, shift, canvas.height);
 }
 
-function softenPanoramicViewSeams(source: HTMLCanvasElement, target: HTMLCanvasElement, viewCount: number, offsetPercent = 0) {
+/**
+ * Iguala únicamente los dos píxeles que tocan cada unión del panorama.
+ * El filtrado lineal de la GPU puede revelar una línea cuando los bordes de dos
+ * vistas tienen colores distintos. La corrección vive solo en la textura 3D;
+ * no modifica el lienzo ni altera el resto de las vistas.
+ */
+function joinPanoramicViewSeams(source: HTMLCanvasElement, target: HTMLCanvasElement, viewCount: number, offsetPercent = 0, modelUrl = '') {
   const width = source.width;
   const height = source.height;
-  if (viewCount < 2 || width < viewCount * 8 || height < 1) return;
+  if (viewCount < 2 || width < viewCount * 4 || height < 1) return;
   const sourceContext = source.getContext('2d');
   const targetContext = target.getContext('2d');
   if (!sourceContext || !targetContext) return;
-  const panelWidth = width / viewCount;
-  // Corrige únicamente el borde de uno o dos píxeles en la unión UV. Un feather
-  // más ancho mezcla contenido de vistas vecinas y hace borrosos textos/logos.
-  const band = 1;
 
   try {
-    const blendAt = (boundary: number) => {
-      const stripWidth = band * 2;
-      const leftX = (boundary - band - 1 + width) % width;
-      const rightX = (boundary + band) % width;
+    const offset = Math.round(width * ((((Number(offsetPercent) % 100) + 100) % 100) / 100));
+    const boundaryDiagnostics: Array<{ boundaryIndex: number; x: number; meanRgbDelta: number; rowsOverThresholdPercent: number; meanAlphaDelta: number }> = [];
+    for (let index = 0; index < viewCount; index += 1) {
+      const boundary = (Math.floor((width * index) / viewCount) + offset) % width;
+      const leftX = (boundary - 1 + width) % width;
+      const rightX = boundary;
       const left = sourceContext.getImageData(leftX, 0, 1, height).data;
       const right = sourceContext.getImageData(rightX, 0, 1, height).data;
-      const blended = targetContext.createImageData(stripWidth, height);
-      for (let x = 0; x < stripWidth; x += 1) {
-        const amount = (x + 1) / (stripWidth + 1);
-        for (let y = 0; y < height; y += 1) {
-          const edgeIndex = y * 4;
-          const outputIndex = (y * stripWidth + x) * 4;
-          blended.data[outputIndex] = left[edgeIndex] * (1 - amount) + right[edgeIndex] * amount;
-          blended.data[outputIndex + 1] = left[edgeIndex + 1] * (1 - amount) + right[edgeIndex + 1] * amount;
-          blended.data[outputIndex + 2] = left[edgeIndex + 2] * (1 - amount) + right[edgeIndex + 2] * amount;
-          blended.data[outputIndex + 3] = left[edgeIndex + 3] * (1 - amount) + right[edgeIndex + 3] * amount;
+      const seam = targetContext.createImageData(2, height);
+      let rgbDeltaTotal = 0;
+      let alphaDeltaTotal = 0;
+      let rowsOverThreshold = 0;
+
+      for (let y = 0; y < height; y += 1) {
+        const sourceIndex = y * 4;
+        const leftIndex = y * 8;
+        const rightIndex = leftIndex + 4;
+        const leftAlpha = left[sourceIndex + 3] / 255;
+        const rightAlpha = right[sourceIndex + 3] / 255;
+        const rowRgbDelta = (
+          Math.abs(left[sourceIndex] - right[sourceIndex])
+          + Math.abs(left[sourceIndex + 1] - right[sourceIndex + 1])
+          + Math.abs(left[sourceIndex + 2] - right[sourceIndex + 2])
+        ) / 3;
+        rgbDeltaTotal += rowRgbDelta;
+        alphaDeltaTotal += Math.abs(left[sourceIndex + 3] - right[sourceIndex + 3]);
+        if (rowRgbDelta >= 24 || Math.abs(left[sourceIndex + 3] - right[sourceIndex + 3]) >= 24) rowsOverThreshold += 1;
+        const alpha = (leftAlpha + rightAlpha) / 2;
+        for (let channel = 0; channel < 3; channel += 1) {
+          const premultiplied = left[sourceIndex + channel] * leftAlpha
+            + right[sourceIndex + channel] * rightAlpha;
+          const color = leftAlpha + rightAlpha > 0
+            ? Math.round(premultiplied / (leftAlpha + rightAlpha))
+            : 0;
+          seam.data[leftIndex + channel] = color;
+          seam.data[rightIndex + channel] = color;
         }
+        seam.data[leftIndex + 3] = Math.round(alpha * 255);
+        seam.data[rightIndex + 3] = Math.round(alpha * 255);
       }
 
-      const startX = boundary - band;
-      const firstX = (startX + width) % width;
-      const firstWidth = Math.min(stripWidth, width - firstX);
-      if (firstWidth > 0) {
-        const first = targetContext.createImageData(firstWidth, height);
-        for (let y = 0; y < height; y += 1) {
-          const from = y * stripWidth * 4;
-          first.data.set(blended.data.subarray(from, from + firstWidth * 4), y * firstWidth * 4);
-        }
-        targetContext.putImageData(first, firstX, 0);
-      }
-      const remaining = stripWidth - firstWidth;
-      if (remaining > 0) {
-        const second = targetContext.createImageData(remaining, height);
-        for (let y = 0; y < height; y += 1) {
-          const from = (y * stripWidth + firstWidth) * 4;
-          second.data.set(blended.data.subarray(from, from + remaining * 4), y * remaining * 4);
-        }
-        targetContext.putImageData(second, 0, 0);
-      }
-    };
+      boundaryDiagnostics.push({
+        boundaryIndex: index,
+        x: boundary,
+        meanRgbDelta: Number((rgbDeltaTotal / height).toFixed(2)),
+        rowsOverThresholdPercent: Number((rowsOverThreshold * 100 / height).toFixed(1)),
+        meanAlphaDelta: Number((alphaDeltaTotal / height).toFixed(2)),
+      });
 
-    const offset = width * ((((Number(offsetPercent) % 100) + 100) % 100) / 100);
-    for (let index = 0; index < viewCount; index += 1) {
-      blendAt(Math.round((width * index) / viewCount + offset) % width);
+      // Las dos columnas son contiguas salvo en el cierre circular U=1→0.
+      if (boundary > 0) {
+        targetContext.putImageData(seam, boundary - 1, 0);
+      } else {
+        targetContext.putImageData(seam, width - 1, 0, 0, 0, 1, height);
+        targetContext.putImageData(seam, 0, 0, 1, 0, 1, height);
+      }
+    }
+
+    const diagnosticKey = `${modelUrl}:${viewCount}:${offset}:${width}x${height}`;
+    const now = Date.now();
+    if (now - (panoramaSeamDiagnosticTimes.get(diagnosticKey) ?? 0) > 5000) {
+      panoramaSeamDiagnosticTimes.set(diagnosticKey, now);
+      if (panoramaSeamDiagnosticTimes.size > 100) panoramaSeamDiagnosticTimes.clear();
+      const strongestBoundary = boundaryDiagnostics.reduce((strongest, current) =>
+        current.meanRgbDelta > strongest.meanRgbDelta ? current : strongest,
+      );
+      console.log('[Product3DViewer] Diagnóstico de uniones panorámicas antes de corregirlas.', {
+        modelUrl: modelUrl || '(sin ruta)',
+        texture: { width, height },
+        viewCount,
+        offsetPercent,
+        boundaries: boundaryDiagnostics,
+        strongestBoundary,
+        likelyCause: strongestBoundary.meanRgbDelta >= 8 || strongestBoundary.meanAlphaDelta >= 8
+          ? 'Los bordes de las vistas tienen píxeles distintos; revisar el contenido o la zona segura en esa unión.'
+          : 'Los bordes de la textura coinciden; revisar UV, orientación o filtrado de la malla.',
+      });
     }
   } catch {
-    // If an external asset taints the canvas, preserve the normal preview.
+    // Si una imagen externa bloquea la lectura del canvas, se conserva el render normal.
   }
 }
 
@@ -1017,7 +1053,7 @@ function FabricTextureSurface({ fabricCanvas, phoneCase, panoramic, panoramaPrin
             cleanContext.globalCompositeOperation = 'copy';
             cleanContext.drawImage(printCanvas, 0, 0);
             cleanContext.globalCompositeOperation = 'source-over';
-            if (panoramic) softenPanoramicViewSeams(unblendedPrintCanvas, printCanvas, viewCount, panoramaPrintOffsetPercent);
+            if (panoramic) joinPanoramicViewSeams(unblendedPrintCanvas, printCanvas, viewCount, panoramaPrintOffsetPercent, modelUrl);
             if (panoramic && adminArea) drawPanoramaRangeGuides(printCanvas, panoramaPrintRange ?? { startPercent: 0, endPercent: 100 }, panoramaPrintOffsetPercent);
             if (textureRef.current) textureRef.current.needsUpdate = true;
           } catch (error) {
