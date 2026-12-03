@@ -236,7 +236,7 @@ export default function EditorShell({ producto, initialProduct }: { producto: Pr
         {/* Panel Izquierdo: herramientas de diseño */}
         <div className={`${activeStep === 'design'
           ? isDesignToolsPanelOpen ? 'w-[clamp(270px,17vw,340px)] border-r' : 'w-0 border-r-0'
-          : 'w-0 border-r-0'} relative z-10 h-full min-w-0 shrink-0 border-slate-200 bg-[#fcfaff] transition-[width] duration-200`}>
+          : 'w-0 border-r-0'} relative z-10 h-full min-w-0 shrink-0 border-slate-200 bg-[#fcfaff] transition-[width] duration-200 ${activeStep === 'design' ? 'xl:h-[calc(91%_-_10px)]' : ''}`}>
           <div className={`h-full min-h-0 w-full min-w-0 overflow-hidden ${activeStep === 'design' && !isDesignToolsPanelOpen ? 'pointer-events-none opacity-0' : 'opacity-100'}`} aria-hidden={activeStep !== 'design' || !isDesignToolsPanelOpen}>
             <SidebarPanel product={currentProduct} canManageTemplates={canManageTemplates} />
           </div>
@@ -277,7 +277,7 @@ export default function EditorShell({ producto, initialProduct }: { producto: Pr
         {/* Panel Derecho: producto / compra */}
         <div className={`${activeStep === 'design'
           ? isDesignSidePanelOpen ? 'w-[clamp(250px,16vw,320px)] border-l' : 'w-0 border-l-0'
-          : 'w-[42%] min-w-[400px] max-w-[600px] border-l'} relative z-10 h-full min-w-0 shrink-0 border-slate-200 bg-[#fcfaff] transition-[width] duration-200`}>
+          : 'w-[42%] min-w-[400px] max-w-[600px] border-l'} relative z-10 h-full min-w-0 shrink-0 border-slate-200 bg-[#fcfaff] transition-[width] duration-200 ${activeStep === 'design' ? 'xl:h-[calc(91%_-_10px)]' : ''}`}>
           <div className={`h-full min-h-0 w-full min-w-0 overflow-hidden ${activeStep === 'design' && !isDesignSidePanelOpen ? 'pointer-events-none opacity-0' : 'opacity-100'}`} aria-hidden={activeStep === 'design' && !isDesignSidePanelOpen}>
             <ViewSelector
             product={currentProduct}

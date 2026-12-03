@@ -50,7 +50,34 @@ export default function SmartInputPanel() {
   const [items, setItems] = useState<SmartItem[]>([]);
   const [activeIds, setActiveIds] = useState<Set<string>>(() => new Set());
   const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({});
+  const quickTextSelectionRef = useRef<{
+    target: FabricObject;
+    input: HTMLTextAreaElement | HTMLInputElement;
+    start: number;
+    end: number;
+  } | null>(null);
   const idCounterRef = useRef(0);
+
+  useEffect(() => {
+    const restoreQuickTextSelection = (event: Event) => {
+      const detail = (event as CustomEvent<{ target?: FabricObject; start?: number; end?: number }>).detail;
+      const remembered = quickTextSelectionRef.current;
+      if (!remembered || !detail || remembered.target !== detail.target) return;
+      const start = Number(detail.start);
+      const end = Number(detail.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || !remembered.input.isConnected) return;
+      remembered.start = start;
+      remembered.end = end;
+      requestAnimationFrame(() => {
+        const current = quickTextSelectionRef.current;
+        if (!current || current.target !== detail.target || !current.input.isConnected) return;
+        current.input.focus({ preventScroll: true });
+        current.input.setSelectionRange(current.start, current.end);
+      });
+    };
+    window.addEventListener('editor:restore-quick-text-selection', restoreQuickTextSelection);
+    return () => window.removeEventListener('editor:restore-quick-text-selection', restoreQuickTextSelection);
+  }, []);
 
   useEffect(() => {
     const connect = (nextCanvas: FabricCanvas | null) => setCanvas(nextCanvas);
@@ -136,10 +163,36 @@ export default function SmartInputPanel() {
     setActiveIds(activeIdSet(canvas));
   };
 
-  const publishTextSelection = (object: FabricObject, start: number, end: number) => {
+  const publishTextSelection = (
+    object: FabricObject,
+    start: number,
+    end: number,
+    input?: HTMLTextAreaElement | HTMLInputElement,
+  ) => {
+    if (input && end > start) quickTextSelectionRef.current = { target: object, input, start, end };
+    else if (
+      quickTextSelectionRef.current?.target === object && end <= start &&
+      (!input || input === document.activeElement)
+    ) quickTextSelectionRef.current = null;
     window.dispatchEvent(new CustomEvent('editor:quick-text-selection', {
       detail: { target: object, start, end },
     }));
+  };
+
+  const preserveQuickSelectionOnBlur = (
+    object: FabricObject,
+    input: HTMLTextAreaElement | HTMLInputElement,
+  ) => {
+    const remembered = quickTextSelectionRef.current;
+    if (!remembered || remembered.target !== object || remembered.input !== input) return;
+    // El navegador puede colapsar visualmente la selección al enfocar un
+    // control del toolbar. Conservamos el rango en el propio campo sin
+    // devolverle el foco, así la barra sigue siendo utilizable.
+    requestAnimationFrame(() => {
+      const current = quickTextSelectionRef.current;
+      if (!current || current.target !== object || current.input !== input || !input.isConnected) return;
+      input.setSelectionRange(current.start, current.end);
+    });
   };
 
   const updateText = (item: SmartItem, value: string, start?: number, end?: number) => {
@@ -244,18 +297,28 @@ export default function SmartInputPanel() {
                     value={item.value}
                     rows={2}
                     onFocus={() => selectObject(item)}
-                    onSelect={(event) => publishTextSelection(item.object, event.currentTarget.selectionStart ?? 0, event.currentTarget.selectionEnd ?? 0)}
-                    onChange={(event) => updateText(item, event.target.value, event.currentTarget.selectionStart ?? 0, event.currentTarget.selectionEnd ?? 0)}
-                    className="min-h-16 w-full resize-y rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 outline-none transition focus:border-slate-400 focus:ring-1 focus:ring-slate-900"
+                    onSelect={(event) => publishTextSelection(item.object, event.currentTarget.selectionStart ?? 0, event.currentTarget.selectionEnd ?? 0, event.currentTarget)}
+                    onBlur={(event) => preserveQuickSelectionOnBlur(item.object, event.currentTarget)}
+                    onChange={(event) => {
+                      const { selectionStart, selectionEnd } = event.currentTarget;
+                      publishTextSelection(item.object, selectionStart ?? 0, selectionEnd ?? 0, event.currentTarget);
+                      updateText(item, event.target.value, selectionStart ?? 0, selectionEnd ?? 0);
+                    }}
+                    className="min-h-16 w-full resize-y rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 outline-none transition selection:bg-blue-600 selection:text-white focus:border-slate-400 focus:ring-1 focus:ring-slate-900"
                   />
                 ) : (
                   <input
                     type="text"
                     value={item.value}
                     onFocus={() => selectObject(item)}
-                    onSelect={(event) => publishTextSelection(item.object, event.currentTarget.selectionStart ?? 0, event.currentTarget.selectionEnd ?? 0)}
-                    onChange={(event) => updateText(item, event.target.value, event.currentTarget.selectionStart ?? 0, event.currentTarget.selectionEnd ?? 0)}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 outline-none transition focus:border-slate-400 focus:ring-1 focus:ring-slate-900"
+                    onSelect={(event) => publishTextSelection(item.object, event.currentTarget.selectionStart ?? 0, event.currentTarget.selectionEnd ?? 0, event.currentTarget)}
+                    onBlur={(event) => preserveQuickSelectionOnBlur(item.object, event.currentTarget)}
+                    onChange={(event) => {
+                      const { selectionStart, selectionEnd } = event.currentTarget;
+                      publishTextSelection(item.object, selectionStart ?? 0, selectionEnd ?? 0, event.currentTarget);
+                      updateText(item, event.target.value, selectionStart ?? 0, selectionEnd ?? 0);
+                    }}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 outline-none transition selection:bg-blue-600 selection:text-white focus:border-slate-400 focus:ring-1 focus:ring-slate-900"
                   />
                 )
               ) : (

@@ -76,6 +76,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
   // Conservamos el último rango seleccionado para que fuente/tamaño se apliquen
   // a esos caracteres aunque el evento del toolbar llegue después del blur.
   const textSelectionRef = useRef<{ target: any; start: number; end: number } | null>(null);
+  const quickTextSelectionActiveRef = useRef(false);
   const [usageCanvas, setUsageCanvas] = useState<any>(null);
   const safeZoneRef = useRef<any>(null);
   // Vector gemelo de la guía punteada que recibe el color de la barra
@@ -4119,6 +4120,33 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           // Cambiar la fuente/tamaño puede modificar el wrapping de un Textbox.
           target.initDimensions?.();
           target.setCoords?.();
+          // Los controles HTML de la barra (color, fuente, tamaño) pueden
+          // quitar el foco del textarea oculto de Fabric. Al perderlo, Fabric
+          // sale del modo de edición y elimina el resaltado aunque el formato
+          // ya se haya aplicado. Reabrimos la edición con el mismo rango.
+          textSelectionRef.current = { target, start: range.start, end: range.end };
+          if (quickTextSelectionActiveRef.current) {
+            window.dispatchEvent(new CustomEvent('editor:restore-quick-text-selection', {
+              detail: { target, start: range.start, end: range.end },
+            }));
+            return true;
+          }
+          requestAnimationFrame(() => {
+            const currentCanvas = fabricCanvasRef.current;
+            const active = currentCanvas?.getActiveObject?.();
+            if (!currentCanvas || !active || !textTargetsOf(active).includes(target)) return;
+            target.selectionStart = range.start;
+            target.selectionEnd = range.end;
+            if (!target.isEditing && typeof target.enterEditing === 'function') target.enterEditing();
+            target.selectionStart = range.start;
+            target.selectionEnd = range.end;
+            if (target.hiddenTextarea) {
+              target.hiddenTextarea.value = target.text ?? '';
+              target.hiddenTextarea.setSelectionRange(range.start, range.end);
+              target.hiddenTextarea.focus({ preventScroll: true });
+            }
+            currentCanvas.requestRenderAll();
+          });
           return true;
         }
         target.set(formatting);
@@ -4179,6 +4207,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
       const rememberTextSelection = (event: any) => {
         const target = event?.target;
         if (!target || !textTargetsOf(target).length) return;
+        quickTextSelectionActiveRef.current = false;
         // Fabric dispara `text:selection:changed` ANTES de actualizar los
         // índices internos. Leerlos en la microtarea siguiente evita guardar
         // el rango anterior (normalmente colapsado en el cursor).
@@ -4216,6 +4245,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         const start = Number(detail?.start);
         const end = Number(detail?.end);
         if (!target || !textTargetsOf(target).length || !Number.isFinite(start) || !Number.isFinite(end)) return;
+        quickTextSelectionActiveRef.current = end > start;
         textSelectionRef.current = end > start ? { target, start, end } : null;
         const selectedStyles = end > start && typeof target.getSelectionStyles === 'function'
           ? target.getSelectionStyles(start, end)

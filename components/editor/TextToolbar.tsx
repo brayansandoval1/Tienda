@@ -33,14 +33,10 @@ import {
   SOLID_BACKGROUND_SWATCHES,
 } from './designBackground';
 import {
-  AlignCenter,
   AlignJustify,
   AlignCenterHorizontal,
-  AlignCenterVertical,
   AlignLeft,
   AlignRight,
-  AlignStartVertical,
-  AlignEndVertical,
   Bold,
   Italic,
   Underline,
@@ -263,6 +259,7 @@ export default function TextToolbar({ isPanoramaActive = false, onTogglePanorama
               { value: 'justify', icon: AlignJustify, title: 'Justificar texto' },
             ].map(({ value, icon: Icon, title }) => (
               <button key={value} type="button" title={title} aria-label={title} aria-pressed={style.textAlign === value}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => changeTextFormat('textAlign', value)}
                 className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.textAlign === value ? 'bg-slate-200' : ''}`}>
                 <Icon size={17} />
@@ -270,15 +267,15 @@ export default function TextToolbar({ isPanoramaActive = false, onTogglePanorama
             ))}
           </div>
           <div className="flex shrink-0 items-center gap-1 border-r border-slate-200 pr-3">
-            <button type="button" title="Negrita" aria-label="Negrita" aria-pressed={style.fontWeight === 'bold' || Number(style.fontWeight) >= 600} onClick={() => changeTextFormat('fontWeight', style.fontWeight === 'bold' || Number(style.fontWeight) >= 600 ? 'normal' : 'bold')} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.fontWeight === 'bold' || Number(style.fontWeight) >= 600 ? 'bg-slate-200' : ''}`}><Bold size={17} /></button>
-            <button type="button" title="Cursiva" aria-label="Cursiva" aria-pressed={style.fontStyle === 'italic'} onClick={() => changeTextFormat('fontStyle', style.fontStyle === 'italic' ? 'normal' : 'italic')} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.fontStyle === 'italic' ? 'bg-slate-200' : ''}`}><Italic size={17} /></button>
-            <button type="button" title="Subrayado" aria-label="Subrayado" aria-pressed={style.underline} onClick={() => changeTextFormat('underline', !style.underline)} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.underline ? 'bg-slate-200' : ''}`}><Underline size={17} /></button>
-            <button type="button" title="Tachado" aria-label="Tachado" aria-pressed={style.linethrough} onClick={() => changeTextFormat('linethrough', !style.linethrough)} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.linethrough ? 'bg-slate-200' : ''}`}><Strikethrough size={17} /></button>
+            <button type="button" title="Negrita" aria-label="Negrita" aria-pressed={style.fontWeight === 'bold' || Number(style.fontWeight) >= 600} onMouseDown={(event) => event.preventDefault()} onClick={() => changeTextFormat('fontWeight', style.fontWeight === 'bold' || Number(style.fontWeight) >= 600 ? 'normal' : 'bold')} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.fontWeight === 'bold' || Number(style.fontWeight) >= 600 ? 'bg-slate-200' : ''}`}><Bold size={17} /></button>
+            <button type="button" title="Cursiva" aria-label="Cursiva" aria-pressed={style.fontStyle === 'italic'} onMouseDown={(event) => event.preventDefault()} onClick={() => changeTextFormat('fontStyle', style.fontStyle === 'italic' ? 'normal' : 'italic')} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.fontStyle === 'italic' ? 'bg-slate-200' : ''}`}><Italic size={17} /></button>
+            <button type="button" title="Subrayado" aria-label="Subrayado" aria-pressed={style.underline} onMouseDown={(event) => event.preventDefault()} onClick={() => changeTextFormat('underline', !style.underline)} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.underline ? 'bg-slate-200' : ''}`}><Underline size={17} /></button>
+            <button type="button" title="Tachado" aria-label="Tachado" aria-pressed={style.linethrough} onMouseDown={(event) => event.preventDefault()} onClick={() => changeTextFormat('linethrough', !style.linethrough)} className={`inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${style.linethrough ? 'bg-slate-200' : ''}`}><Strikethrough size={17} /></button>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button type="button" title="Aumentar tamaño" aria-label="Aumentar tamaño" onClick={() => adjustFontSize(2)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><AArrowUp size={18} /></button>
+            <button type="button" title="Aumentar tamaño" aria-label="Aumentar tamaño" onMouseDown={(event) => event.preventDefault()} onClick={() => adjustFontSize(2)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><AArrowUp size={18} /></button>
             <input type="number" aria-label="Tamaño de fuente" value={style.fontSize || 24} min={8} max={200} onChange={handleFontSizeChange} className="w-[4.25rem] rounded-lg border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-blue-500" />
-            <button type="button" title="Reducir tamaño" aria-label="Reducir tamaño" onClick={() => adjustFontSize(-2)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><AArrowDown size={18} /></button>
+            <button type="button" title="Reducir tamaño" aria-label="Reducir tamaño" onMouseDown={(event) => event.preventDefault()} onClick={() => adjustFontSize(-2)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><AArrowDown size={18} /></button>
           </div>
           <select aria-label="Fuente" value={style.fontFamily || 'Arial'} onChange={handleFontChange} className="max-w-40 shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-blue-500">
             {!FONT_LIBRARY.some((font) => font.family === style.fontFamily) && <option value={style.fontFamily}>{style.fontFamily}</option>}
@@ -287,7 +284,7 @@ export default function TextToolbar({ isPanoramaActive = false, onTogglePanorama
           <div className="flex shrink-0 items-center gap-1 border-l border-slate-200 pl-3">
             <label title="Color del texto" className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg hover:bg-slate-100"><span className="text-sm font-bold text-slate-700">A</span><span className="absolute bottom-1 h-1 w-5 rounded" style={{ backgroundColor: style.fill }} /><input type="color" aria-label="Color del texto" value={/^#[0-9a-f]{6}$/i.test(style.fill) ? style.fill : '#000000'} onChange={handleColorChange} className="absolute inset-0 cursor-pointer opacity-0" /></label>
             <label title="Resaltado" className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg hover:bg-slate-100"><Highlighter size={17} className="text-slate-700" /><input type="color" aria-label="Color de resaltado" defaultValue="#fff176" onChange={(event) => changeTextFormat('textBackgroundColor', event.target.value)} className="absolute inset-0 cursor-pointer opacity-0" /></label>
-            <button type="button" title="Quitar formato" aria-label="Quitar formato" onClick={clearTextFormatting} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><RemoveFormatting size={17} /></button>
+            <button type="button" title="Quitar formato" aria-label="Quitar formato" onMouseDown={(event) => event.preventDefault()} onClick={clearTextFormatting} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100"><RemoveFormatting size={17} /></button>
           </div>
         </>
       ) : <div className="flex items-center gap-2 text-slate-700">
@@ -302,32 +299,6 @@ export default function TextToolbar({ isPanoramaActive = false, onTogglePanorama
           className="h-10 w-14 cursor-pointer rounded-xl border border-slate-200 bg-white"
         />
       </div>}
-
-      <div className="flex items-center gap-1 rounded-2xl border border-slate-200 bg-slate-50 p-1">
-        <span className="px-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Alinear</span>
-        {[
-          { alignment: 'center-h', icon: AlignCenterHorizontal, title: 'Centrar horizontalmente' },
-          { alignment: 'center-v', icon: AlignCenterVertical, title: 'Centrar verticalmente' },
-          { alignment: 'center-both', icon: AlignCenter, title: 'Centrar (ambos ejes)' },
-          { alignment: 'left', icon: AlignLeft, title: 'Alinear a la izquierda' },
-          { alignment: 'right', icon: AlignRight, title: 'Alinear a la derecha' },
-          { alignment: 'top', icon: AlignStartVertical, title: 'Alinear arriba' },
-          { alignment: 'bottom', icon: AlignEndVertical, title: 'Alinear abajo' },
-        ].map(({ alignment, icon: Icon, title }) => (
-          <button
-            key={alignment}
-            type="button"
-            title={title}
-            aria-label={title}
-            onClick={() =>
-              window.dispatchEvent(new CustomEvent('editor:align', { detail: { alignment } }))
-            }
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-700 transition hover:bg-white hover:text-slate-900 hover:shadow-sm"
-          >
-            <Icon size={17} />
-          </button>
-        ))}
-      </div>
 
       <div className="flex items-center gap-1.5 border-l border-slate-200 pl-3">
         <span className="text-xs font-semibold text-slate-500" title="Color impreso debajo del diseño dentro de la zona segura">Fondo impreso</span>
