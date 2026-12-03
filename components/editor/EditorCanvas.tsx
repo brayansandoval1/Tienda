@@ -4968,26 +4968,49 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         });
       };
 
-      handleBringForward = () => {
-        const activeObject = fabricCanvasRef.current?.getActiveObject();
-        if (activeObject) {
-          fabricCanvasRef.current.bringToFront(activeObject);
-          fabricCanvasRef.current.renderAll();
+      const reorderSelectedDesignObjects = (direction: 'front' | 'back') => {
+        const c = fabricCanvasRef.current;
+        const activeObject = c?.getActiveObject();
+        if (!c || !activeObject) return;
+
+        const isDesignObject = (object: any) =>
+          !object?.isGuide &&
+          !object?.isGuideLine &&
+          !object?.isMockup &&
+          !object?.isCropOverlay &&
+          !object?.isDesignBackground;
+        const selected = new Set((c.getActiveObjects?.() ?? [activeObject]).filter(isDesignObject));
+        const stack = c.getObjects();
+        const designObjects = stack.filter(isDesignObject);
+        const selectedObjects = designObjects.filter((object: any) => selected.has(object));
+        if (!selectedObjects.length || selectedObjects.length === designObjects.length) return;
+
+        // Solo reordena las capas del usuario. Fondos, mockups y guías conservan
+        // su posición y no pueden tapar ni quedar debajo del arte por accidente.
+        const reorderedDesign = direction === 'front'
+          ? [...designObjects.filter((object: any) => !selected.has(object)), ...selectedObjects]
+          : [...selectedObjects, ...designObjects.filter((object: any) => !selected.has(object))];
+        const nextStack = [...stack];
+        let designIndex = 0;
+        for (let index = 0; index < nextStack.length; index += 1) {
+          if (isDesignObject(nextStack[index])) nextStack[index] = reorderedDesign[designIndex++];
         }
+
+        for (let index = 0; index < nextStack.length; index += 1) {
+          if (c.getObjects()[index] === nextStack[index]) continue;
+          if (typeof c.moveObjectTo === 'function') c.moveObjectTo(nextStack[index], index);
+          else if (typeof c.moveTo === 'function') c.moveTo(nextStack[index], index);
+        }
+        c.setActiveObject?.(activeObject);
+        c.requestRenderAll?.();
+        saveState();
+        scheduleDraftSaveRef.current?.();
+        schedulePreviewRefresh();
       };
 
-      handleSendBackward = () => {
-        const activeObject = fabricCanvasRef.current?.getActiveObject();
-        if (activeObject) {
-          fabricCanvasRef.current.sendToBack(activeObject);
-          // Mantener la zona segura detrás de los objetos para que no bloquee el mouse
-          if (safeZoneRef.current) {
-            fabricCanvasRef.current.sendToBack(safeZoneRef.current);
-          }
-          fabricCanvasRef.current.renderAll();
-          fabricCanvasRef.current.selection = true;
-        }
-      };
+      handleBringForward = () => reorderSelectedDesignObjects('front');
+
+      handleSendBackward = () => reorderSelectedDesignObjects('back');
 
       // Listener para limpiar el canvas
       handleClear = () => {

@@ -7,6 +7,8 @@ import {
   Undo2,
   Redo2,
   Copy,
+  BringToFront,
+  SendToBack,
   Minus,
   Plus,
 } from 'lucide-react';
@@ -60,6 +62,29 @@ export default function FloatingFooter({ onReset }: FloatingFooterProps) { // Re
             disabled={!isObjectSelected}
           >
             <Copy size={15} />
+          </button>
+        </div>
+
+        <div className="flex items-center border-r border-white/15 pr-1" aria-label="Orden de capas">
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent('editor:bring-forward'))}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-white/10 ${!isObjectSelected ? 'pointer-events-none opacity-50' : ''}`}
+            type="button"
+            title="Traer al frente"
+            aria-label="Traer al frente"
+            disabled={!isObjectSelected}
+          >
+            <BringToFront size={15} />
+          </button>
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent('editor:send-backward'))}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-white/10 ${!isObjectSelected ? 'pointer-events-none opacity-50' : ''}`}
+            type="button"
+            title="Enviar atrás"
+            aria-label="Enviar atrás"
+            disabled={!isObjectSelected}
+          >
+            <SendToBack size={15} />
           </button>
         </div>
 
