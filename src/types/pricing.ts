@@ -1,6 +1,8 @@
 export type PriceCalculation = {
   quantity: number;
   unitBasePrice: number;
+  productDiscountPercentage: number;
+  productDiscountPerUnit: number;
   variantDelta: number;
   designedSideCount: number;
   coveragePercentage: number;

@@ -6,7 +6,7 @@ import type { PriceCalculation } from '@/src/types/pricing';
 import { calculateTotalPrice } from '@/services/addonsService.js';
 
 type CartPricingContext = {
-  product: Pick<import('@/src/config/products').Product, 'price' | 'basePrice' | 'pricingSchema' | 'pricingRules'>;
+  product: Pick<import('@/src/config/products').Product, 'price' | 'basePrice' | 'discountPercentage' | 'pricingSchema' | 'pricingRules'>;
   selectedVariant: { id?: string; variantId?: string; variantIds?: string[]; priceDelta?: number; priceModifier?: number } | null;
   canvasState: { usedViewIds?: string[]; designedSideCount?: number; isDoubleSidedUsed?: boolean; hasDesign?: boolean; coveragePercentage?: number; backgroundCoversArea?: boolean };
   addons: Array<{ price: number; perSide?: boolean }>;

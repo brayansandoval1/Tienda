@@ -251,6 +251,8 @@ export interface Product {
   price: number;
   /** Precio base explícito para reglas y pedidos; price se conserva por compatibilidad. */
   basePrice?: number;
+  /** Descuento promocional del precio base, expresado como porcentaje (0–90). */
+  discountPercentage?: number;
   pricingRules?: {
     hasMultipleSides: boolean;
     extraSidePrice: number;

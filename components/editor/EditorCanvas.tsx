@@ -4001,7 +4001,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           minimumQuantity?: number;
           calculation?: PriceCalculation;
           pricingContext?: {
-            product: Pick<Product, 'price' | 'basePrice' | 'pricingSchema' | 'pricingRules'>;
+            product: Pick<Product, 'price' | 'basePrice' | 'discountPercentage' | 'pricingSchema' | 'pricingRules'>;
             selectedVariant: { id?: string; variantId?: string; priceDelta?: number; priceModifier?: number } | null;
             canvasState: { usedViewIds?: string[]; designedSideCount?: number; isDoubleSidedUsed?: boolean; hasDesign?: boolean; coveragePercentage?: number; backgroundCoversArea?: boolean };
             addons: Array<{ price: number; perSide?: boolean }>;

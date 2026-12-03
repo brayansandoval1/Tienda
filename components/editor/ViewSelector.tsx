@@ -203,10 +203,10 @@ export default function ViewSelector({ product, panel, workflowStep = 'design', 
     addons: selectedAddons,
     quantity,
   });
-  const { printingRule, sidesCost: sideExtra, addonsCost, unitBasePrice, unitSubtotal, discountPercentage, discountPerUnit, discountedUnitPrice: finalPrice, setupFee, grandTotal } = calculation;
+  const { printingRule, sidesCost: sideExtra, addonsCost, unitBasePrice, unitSubtotal, productDiscountPercentage, productDiscountPerUnit, discountPercentage, discountPerUnit, discountedUnitPrice: finalPrice, setupFee, grandTotal } = calculation;
   const basePrice = unitBasePrice;
   const productBasePrice = product.basePrice ?? product.price;
-  const optionPrice = unitBasePrice - productBasePrice;
+  const optionPrice = unitBasePrice - productBasePrice * (1 - productDiscountPercentage / 100);
   const minimumQuantity = Math.max(1, product.pricingSchema?.minimumQuantity ?? 1);
   const meetsMinimumQuantity = quantity >= minimumQuantity;
   useEffect(() => {
@@ -354,6 +354,7 @@ export default function ViewSelector({ product, panel, workflowStep = 'design', 
               <summary className="cursor-pointer list-none font-medium text-slate-600 marker:hidden">Ver desglose <span className="float-right text-slate-400 transition group-open:rotate-180">⌄</span></summary>
               <div className="mt-3 space-y-2 text-xs">
                 <div className="flex justify-between gap-3 text-slate-600"><span>Precio unitario base</span><span>${productBasePrice.toFixed(2)}</span></div>
+                {productDiscountPercentage > 0 && <div className="flex justify-between gap-3 text-rose-700"><span>Oferta del producto (−{productDiscountPercentage}%)</span><span>−${productDiscountPerUnit.toFixed(2)}</span></div>}
                 {optionPrice !== 0 && <div className="flex justify-between gap-3 text-slate-600"><span>Opciones seleccionadas</span><span>{optionPrice > 0 ? '+' : '−'}${Math.abs(optionPrice).toFixed(2)}</span></div>}
                 {printingRule !== 'single-sided' && <div className="flex justify-between gap-3 text-slate-600"><span>{printingChargeLabel}</span><span>{sideExtra > 0 ? `+$${sideExtra.toFixed(2)}` : 'Incluida'}</span></div>}
                 {selectedAddons.map((addon) => { const addonCost = addon.price * (addon.perSide ? calculation.designedSideCount : 1); return <div key={addon.id} className="flex justify-between gap-3 text-slate-600"><span className="min-w-0">Acabado {addon.name}{addon.perSide ? ` · ${calculation.designedSideCount} caras` : ''}</span><span className="shrink-0">+${addonCost.toFixed(2)}</span></div>; })}
@@ -372,7 +373,7 @@ export default function ViewSelector({ product, panel, workflowStep = 'design', 
               <span className="font-semibold text-slate-900">Total del pedido</span>
               <span className="text-2xl font-bold tracking-tight text-slate-950">${grandTotal.toFixed(2)}</span>
             </div>
-            <button type="button" disabled={!meetsMinimumQuantity} onClick={() => window.dispatchEvent(new CustomEvent('editor:add-to-cart', { detail: { productId: product.id, basePrice, price: finalPrice, totalPrice: grandTotal, sideExtra, printingRule, coveragePercentage, isDoubleSidedUsed, addons: selectedAddons, selections: selectedOptions, quantity, minimumQuantity, calculation, pricingContext: { product: { price: product.price, basePrice: productBasePrice, pricingSchema: product.pricingSchema, pricingRules: product.pricingRules }, selectedVariant, canvasState: pricingCanvasState, addons: selectedAddons } } }))} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-slate-900/15 transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" disabled={!meetsMinimumQuantity} onClick={() => window.dispatchEvent(new CustomEvent('editor:add-to-cart', { detail: { productId: product.id, basePrice, price: finalPrice, totalPrice: grandTotal, sideExtra, printingRule, coveragePercentage, isDoubleSidedUsed, addons: selectedAddons, selections: selectedOptions, quantity, minimumQuantity, calculation, pricingContext: { product: { price: product.price, basePrice: productBasePrice, discountPercentage: product.discountPercentage, pricingSchema: product.pricingSchema, pricingRules: product.pricingRules }, selectedVariant, canvasState: pricingCanvasState, addons: selectedAddons } } }))} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3.5 text-sm font-semibold text-white shadow-lg shadow-slate-900/15 transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
               <ShoppingBag size={17} /> Continuar al pago
             </button>
             <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500"><LockKeyhole size={13} /> Pago seguro y protegido</p>
@@ -448,6 +449,7 @@ export default function ViewSelector({ product, panel, workflowStep = 'design', 
               <summary className="cursor-pointer list-none font-medium text-slate-600">Ver desglose <span className="float-right text-slate-400 transition group-open:rotate-180">⌄</span></summary>
               <div className="mt-3 space-y-2">
                 <div className="flex justify-between gap-3 text-slate-600"><span>Precio unitario base</span><span>${productBasePrice.toFixed(2)}</span></div>
+                {productDiscountPercentage > 0 && <div className="flex justify-between gap-3 text-rose-700"><span>Oferta del producto (−{productDiscountPercentage}%)</span><span>−${(productDiscountPerUnit * quantity).toFixed(2)}</span></div>}
                 {optionPrice !== 0 && <div className="flex justify-between gap-3 text-slate-600"><span>Opciones seleccionadas</span><span>{optionPrice > 0 ? '+' : '−'}${Math.abs(optionPrice).toFixed(2)}</span></div>}
                 {printingRule !== 'single-sided' && <div className="flex justify-between gap-3 text-slate-600"><span>{printingChargeLabel}</span><span>{sideExtra > 0 ? `+$${sideExtra.toFixed(2)}` : 'Incluida'}</span></div>}
                 {selectedAddons.map((addon) => { const addonCost = addon.price * (addon.perSide ? calculation.designedSideCount : 1); return <div key={addon.id} className="flex justify-between gap-3 text-slate-600"><span>Acabado {addon.name}{addon.perSide ? ` · ${calculation.designedSideCount} caras` : ''}</span><span>+${addonCost.toFixed(2)}</span></div>; })}

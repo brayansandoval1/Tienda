@@ -3,7 +3,7 @@ export const USE_MOCK_DATA: boolean;
 export function getAddons(): Promise<Addon[]>;
 export function getAddonsByProduct(productId: string, availableAddonIds?: string[]): Promise<Addon[]>;
 export function calculateTotalPrice(
-  product: Pick<import('@/src/config/products').Product, 'price' | 'basePrice' | 'pricingSchema' | 'pricingRules'>,
+  product: Pick<import('@/src/config/products').Product, 'price' | 'basePrice' | 'discountPercentage' | 'pricingSchema' | 'pricingRules'>,
   selectedVariant: { id?: string; variantId?: string; variantIds?: string[]; priceDelta?: number; priceModifier?: number } | null,
   canvasState: { usedViewIds?: string[]; designedSideCount?: number; isDoubleSidedUsed?: boolean; hasDesign?: boolean; coveragePercentage?: number; backgroundCoversArea?: boolean; isFullWrap?: boolean },
   selectedAddons: Array<Pick<Addon, 'price' | 'perSide'> | { price: number; perSide?: boolean }>,

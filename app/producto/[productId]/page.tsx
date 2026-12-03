@@ -226,7 +226,10 @@ export default function ProductDetailPage() {
     return value ? [{ optionId: option.id, optionName: option.name, valueId: value.id, valueLabel: value.label, priceModifier: Number(value.priceModifier) || 0 }] : [];
   }), [product?.options, selectedOptions]);
   const isStandardSelected = selectedOptionValues.length === 0;
-  const price = Math.max(0, (product?.basePrice ?? product?.price ?? 0) + selectedOptionValues.reduce((sum, value) => sum + value.priceModifier, 0));
+  const originalPrice = Math.max(0, (product?.basePrice ?? product?.price ?? 0) + selectedOptionValues.reduce((sum, value) => sum + value.priceModifier, 0));
+  const discountPercentage = Math.min(90, Math.max(0, Number(product?.discountPercentage) || 0));
+  // La promoción cubre el producto base; los aumentos por variantes se conservan.
+  const price = Math.max(0, (product?.basePrice ?? product?.price ?? 0) * (1 - discountPercentage / 100) + selectedOptionValues.reduce((sum, value) => sum + value.priceModifier, 0));
   const total = useMemo(() => price * quantity, [price, quantity]);
   const catalogPrintPart = colorableParts.find((part) => part.includeInPrint ?? isLikelyPrintSurfaceMesh(part.meshName));
   const selectedCatalogPrintColor = catalogPrintPart && componentColors[catalogPrintPart.meshName];
@@ -286,7 +289,7 @@ export default function ProductDetailPage() {
 
           <aside className="lg:sticky lg:top-28 lg:self-start">
             <p className="text-xs font-bold uppercase tracking-[.2em] text-violet-600">{product.category || 'Producto personalizable'}</p>
-            <p className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">${price.toFixed(2)} <span className="text-sm font-normal text-slate-500">por pieza</span></p>
+            <p className="mt-3 flex flex-wrap items-baseline gap-x-2 text-3xl font-semibold tracking-tight text-slate-900">{discountPercentage > 0 && <span className="text-base font-medium text-slate-400 line-through">${originalPrice.toFixed(2)}</span>}<span className={discountPercentage > 0 ? 'text-rose-600' : ''}>${price.toFixed(2)}</span>{discountPercentage > 0 && <span className="rounded-full bg-rose-50 px-2 py-1 text-xs font-bold text-rose-700">−{discountPercentage}%</span>}<span className="text-sm font-normal text-slate-500">por pieza</span></p>
             <h1 className="mt-5 text-3xl font-semibold leading-tight tracking-[-.04em] text-slate-900 sm:text-4xl">{product.name}</h1>
             <p className="mt-4 text-base leading-7 text-slate-600">{description}</p>
 

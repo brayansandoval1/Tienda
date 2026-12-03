@@ -38,7 +38,10 @@ export async function getAddonsByProduct(productId, availableAddonIds) {
 export function calculateTotalPrice(product, selectedVariant, canvasState, selectedAddons, quantity) {
   const pricingSchema = product?.pricingSchema || {};
   const safeQuantity = Math.max(1, Math.floor(Number(quantity) || 1));
-  const basePrice = Math.max(0, Number(product?.basePrice ?? product?.price) || 0);
+  const originalBasePrice = Math.max(0, Number(product?.basePrice ?? product?.price) || 0);
+  const productDiscountPercentage = Math.min(90, Math.max(0, Number(product?.discountPercentage) || 0));
+  const productDiscountPerUnit = originalBasePrice * productDiscountPercentage / 100;
+  const basePrice = originalBasePrice - productDiscountPerUnit;
   const variantIds = selectedVariant?.variantIds || [selectedVariant?.variantId ?? selectedVariant?.id].filter(Boolean);
   const configuredVariants = (pricingSchema.variantModifiers || []).filter((item) => variantIds.includes(item.variantId));
   const configuredVariantDelta = configuredVariants.reduce((sum, item) => sum + (Number(item.priceDelta) || 0), 0);
@@ -83,6 +86,8 @@ export function calculateTotalPrice(product, selectedVariant, canvasState, selec
   return {
     quantity: safeQuantity,
     unitBasePrice,
+    productDiscountPercentage,
+    productDiscountPerUnit,
     variantDelta,
     designedSideCount,
     coveragePercentage,

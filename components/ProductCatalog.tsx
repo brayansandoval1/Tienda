@@ -39,6 +39,9 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
 }) {
   const [imageIndex, setImageIndex] = useState(0);
   const imageSrc = product.catalogImages[imageIndex] ?? '';
+  const basePrice = Math.max(0, Number(product.basePrice ?? product.price) || 0);
+  const discountPercentage = Math.min(90, Math.max(0, Number(product.discountPercentage) || 0));
+  const salePrice = basePrice * (1 - discountPercentage / 100);
   const isShowingCatalogCover = imageIndex === 0 && Boolean(product.catalogCoverUrl);
   const printPart = getCatalogPrintPart(product);
   // La portada publicada es el requisito para ofrecer colores. Los metadatos
@@ -94,7 +97,9 @@ function CatalogCard({ product, favorite, onToggleFavorite, printColor, previewC
       <div className="px-3 pb-2 pt-4">
         <div className="flex items-start justify-between gap-3">
           <h3 className="line-clamp-2 text-[15px] font-semibold tracking-[-.02em] text-slate-800">{product.name}</h3>
-          <p className="shrink-0 text-sm font-bold text-violet-700">${product.price.toFixed(2)}</p>
+          <div className="shrink-0 text-right">
+            {discountPercentage > 0 ? <><div className="flex items-center justify-end gap-1.5"><span className="text-[10px] font-semibold text-slate-400 line-through">${basePrice.toFixed(2)}</span><span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">−{discountPercentage}%</span></div><p className="text-sm font-bold text-rose-600">${salePrice.toFixed(2)}</p></> : <p className="text-sm font-bold text-violet-700">${basePrice.toFixed(2)}</p>}
+          </div>
         </div>
         {showColorPalette && canColorModel && printPart && catalogColors.length > 0 && <div className="mt-3" onClick={(event) => event.stopPropagation()}>
           <div className="flex flex-wrap gap-2">
