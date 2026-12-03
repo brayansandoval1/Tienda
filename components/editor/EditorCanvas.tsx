@@ -67,6 +67,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
   // "zoom to fit" de forma proporcional al área disponible del editor.
   const canvasAreaRef = useRef<HTMLDivElement>(null);
   const fabricCanvasRef = useRef<any>(null);
+  const designClipboardRef = useRef<any[]>([]);
   const componentColorsRef = useRef(componentColors);
   componentColorsRef.current = componentColors;
   const enabledComponentMeshesRef = useRef(enabledComponentMeshes);
@@ -5086,8 +5087,17 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         saveState();
       };
 
+      let pendingHistoryActions: Array<'undo' | 'redo'> = [];
+      let flushPendingHistoryActions = () => {};
+
       const restoreUserObjects = (jsonString: string) => {
-        if (!fabricCanvasRef.current || !jsonString) return;
+        if (!fabricCanvasRef.current || !jsonString) {
+          // No dejes bloqueadas las siguientes pulsaciones si el canvas se
+          // desmontó mientras se procesaba una acción del historial.
+          isRedoingUndoRef.current = false;
+          flushPendingHistoryActions();
+          return;
+        }
         const canvas = fabricCanvasRef.current;
         let objectsToLoad: unknown[];
         let restoredMetadata: {
@@ -5109,6 +5119,7 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         } catch (error) {
           console.error('[EditorCanvas] No se pudo restaurar el paso del historial.', error);
           isRedoingUndoRef.current = false;
+          flushPendingHistoryActions();
           return;
         }
         // Las capas de sistema se reconstruyen desde los metadatos guardados.
@@ -5156,13 +5167,18 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           // Reset flag after render
           setTimeout(() => {
             isRedoingUndoRef.current = false;
+            flushPendingHistoryActions();
           }, 0);
         });
       };
 
       handleUndo = () => {
         cancelCropMode();
-        if (isRedoingUndoRef.current || historyRef.current.length <= 1) return;
+        if (isRedoingUndoRef.current) {
+          pendingHistoryActions.push('undo');
+          return;
+        }
+        if (historyRef.current.length <= 1) return;
         isRedoingUndoRef.current = true;
 
         const current = historyRef.current.pop();
@@ -5177,7 +5193,11 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
 
       handleRedo = () => {
         cancelCropMode();
-        if (isRedoingUndoRef.current || redoStackRef.current.length === 0) return;
+        if (isRedoingUndoRef.current) {
+          pendingHistoryActions.push('redo');
+          return;
+        }
+        if (redoStackRef.current.length === 0) return;
         isRedoingUndoRef.current = true;
 
         const nextState = redoStackRef.current.pop();
@@ -5188,6 +5208,65 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
         }
       };
 
+      // Restaurar una entrada puede tardar (por ejemplo, si contiene imágenes).
+      // Conserva las pulsaciones rápidas de deshacer/rehacer y las aplica en
+      // orden cuando Fabric termina de reconstruir la vista actual.
+      flushPendingHistoryActions = () => {
+        if (isRedoingUndoRef.current || pendingHistoryActions.length === 0) return;
+        const nextAction = pendingHistoryActions.shift();
+        if (nextAction === 'undo') handleUndo();
+        else if (nextAction === 'redo') handleRedo();
+        if (!isRedoingUndoRef.current && pendingHistoryActions.length > 0) {
+          flushPendingHistoryActions();
+        }
+      };
+
+
+      // Portapapeles interno del editor. Clonamos objetos de Fabric para que
+      // copiar/pegar funcione igual con Ctrl en Windows/Linux y Cmd en macOS,
+      // sin depender de permisos del portapapeles del sistema.
+      const isUserDesignObject = (obj: any) =>
+        !!obj && !obj.isMockup && !obj.isGuide && !obj.isGuideLine &&
+        !obj.isCropOverlay && !obj.isDesignBackground;
+      const cloneFabricObject = (obj: any) => new Promise<any>((resolve, reject) => {
+        try {
+          const result = obj.clone((cloned: any) => resolve(cloned));
+          if (result && typeof result.then === 'function') result.then(resolve, reject);
+        } catch (error) {
+          reject(error);
+        }
+      });
+      const copySelectedObjects = async (objects: any[]) => {
+        try {
+          const copies = await Promise.all(objects.map(cloneFabricObject));
+          designClipboardRef.current = copies;
+        } catch (error) {
+          console.error('[EditorCanvas] No se pudieron copiar los elementos seleccionados.', error);
+        }
+      };
+      const pasteCopiedObjects = async () => {
+        const c = fabricCanvasRef.current;
+        if (!c || !designClipboardRef.current.length) return;
+        try {
+          const pasted = await Promise.all(designClipboardRef.current.map(cloneFabricObject));
+          pasted.forEach((obj: any) => {
+            makeObjectInteractive(obj);
+            const id = crypto.randomUUID();
+            obj.id = id;
+            obj.panoramaDesignId = id;
+            obj.set({ left: (Number(obj.left) || 0) + 20, top: (Number(obj.top) || 0) + 20, evented: true });
+            obj.setCoords();
+            c.add(obj);
+          });
+          c.discardActiveObject();
+          if (pasted.length === 1) c.setActiveObject(pasted[0]);
+          else if (pasted.length > 1) c.setActiveObject(new fabric.ActiveSelection(pasted, { canvas: c }));
+          c.requestRenderAll();
+          saveState();
+        } catch (error) {
+          console.error('[EditorCanvas] No se pudieron pegar los elementos.', error);
+        }
+      };
 
       // Soporte para teclado
       handleKeyDown = (e: KeyboardEvent) => {
@@ -5226,15 +5305,44 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
           handleDelete();
         }
 
-        // Keyboard shortcuts for undo/redo
-        if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) {
+        const hasModifier = e.metaKey || e.ctrlKey;
+        if (!hasModifier) return;
+        const key = e.key.toLowerCase();
+        const canvas = fabricCanvasRef.current;
+        const selectedObjects = (canvas?.getActiveObjects?.() ?? (activeObject ? [activeObject] : []))
+          .filter(isUserDesignObject);
+
+        if (key === 'z' && !e.shiftKey) {
           e.preventDefault();
           handleUndo();
-        }
-
-        if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+        } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
           e.preventDefault();
           handleRedo();
+        } else if (key === 'c' && selectedObjects.length) {
+          e.preventDefault();
+          void copySelectedObjects(selectedObjects);
+        } else if (key === 'x' && selectedObjects.length) {
+          e.preventDefault();
+          void copySelectedObjects(selectedObjects).then(() => handleDelete());
+        } else if (key === 'v' && designClipboardRef.current.length) {
+          e.preventDefault();
+          void pasteCopiedObjects();
+        } else if (key === 'd' && selectedObjects.length) {
+          e.preventDefault();
+          handleDuplicate();
+        } else if (key === 'a' && canvas) {
+          const designObjects = canvas.getObjects().filter(isUserDesignObject);
+          if (designObjects.length) {
+            e.preventDefault();
+            canvas.discardActiveObject();
+            canvas.setActiveObject(designObjects.length === 1
+              ? designObjects[0]
+              : new fabric.ActiveSelection(designObjects, { canvas }));
+            canvas.requestRenderAll();
+          }
+        } else if (key === 's') {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent('editor:save-design'));
         }
       };
 
