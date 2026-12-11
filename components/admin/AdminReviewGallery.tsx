@@ -51,7 +51,10 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   // y provocaría un mismatch de hidratación con las fotos reales.
   const [hydrated, setHydrated] = useState(false);
   const [masterViewId, setMasterViewId] = useState('');
-  const [sceneViewId, setSceneViewId] = useState('');
+  // Las escenas se identifican por índice dentro de esta pantalla. Algunos
+  // productos antiguos tienen ids de vista repetidos; usar el id como clave
+  // hacía que las últimas vistas compartieran ajustes y se restauraran mal.
+  const [sceneViewIndex, setSceneViewIndex] = useState(0);
   const [masterArea, setMasterArea] = useState<PrintAreaPercent | null>(null);
   const [items, setItems] = useState<ReviewGalleryImage[]>([]);
   const [sceneBackgrounds, setSceneBackgrounds] = useState<Record<string, string>>({});
@@ -95,33 +98,33 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   // Carga inicial: una sola vez, cuando el producto ya está disponible.
   useEffect(() => {
     if (!hydrated || !product || masterArea) return;
-    const viewId = product.masterPrintArea?.viewId ?? product.views[0]?.id ?? '';
+    const viewId = product.views[0]?.id ?? '';
     setMasterViewId(viewId);
-    setSceneViewId(viewId);
+    setSceneViewIndex(0);
     setMasterArea(resolveMasterPrintArea(product, viewId));
     setItems(product.reviewGallery ?? []);
-    setSceneBackgrounds(product.views.reduce<Record<string, string>>((backgrounds, view) => {
-      if (view.sceneBackgroundUrl) backgrounds[view.id] = view.sceneBackgroundUrl;
+    setSceneBackgrounds(product.views.reduce<Record<string, string>>((backgrounds, view, index) => {
+      if (view.sceneBackgroundUrl) backgrounds[String(index)] = view.sceneBackgroundUrl;
       return backgrounds;
     }, {}));
-    setScenePlacements(product.views.reduce<Record<string, { x: number; y: number; scale: number }>>((placements, view) => {
-      if (view.scene3DPlacement) placements[view.id] = view.scene3DPlacement;
+    setScenePlacements(product.views.reduce<Record<string, { x: number; y: number; scale: number }>>((placements, view, index) => {
+      if (view.scene3DPlacement) placements[String(index)] = view.scene3DPlacement;
       return placements;
     }, {}));
-    setSceneForegrounds(product.views.reduce<Record<string, string>>((foregrounds, view) => {
-      if (view.sceneForegroundUrl) foregrounds[view.id] = view.sceneForegroundUrl;
+    setSceneForegrounds(product.views.reduce<Record<string, string>>((foregrounds, view, index) => {
+      if (view.sceneForegroundUrl) foregrounds[String(index)] = view.sceneForegroundUrl;
       return foregrounds;
     }, {}));
-    setSceneForegroundPlacements(product.views.reduce<Record<string, { x: number; y: number; scale: number }>>((placements, view) => {
-      if (view.sceneForegroundPlacement) placements[view.id] = view.sceneForegroundPlacement;
+    setSceneForegroundPlacements(product.views.reduce<Record<string, { x: number; y: number; scale: number }>>((placements, view, index) => {
+      if (view.sceneForegroundPlacement) placements[String(index)] = view.sceneForegroundPlacement;
       return placements;
     }, {}));
-    setSceneLightings(product.views.reduce<Record<string, typeof DEFAULT_SCENE_LIGHTING>>((lightings, view) => {
-      if (view.sceneLighting) lightings[view.id] = { ...DEFAULT_SCENE_LIGHTING, ...view.sceneLighting };
+    setSceneLightings(product.views.reduce<Record<string, typeof DEFAULT_SCENE_LIGHTING>>((lightings, view, index) => {
+      if (view.sceneLighting) lightings[String(index)] = { ...DEFAULT_SCENE_LIGHTING, ...view.sceneLighting };
       return lightings;
     }, {}));
-    setSceneCameraOffsets(product.views.reduce<Record<string, number>>((offsets, view) => {
-      if (Number.isFinite(view.sceneCameraOffset)) offsets[view.id] = view.sceneCameraOffset!;
+    setSceneCameraOffsets(product.views.reduce<Record<string, number>>((offsets, view, index) => {
+      if (Number.isFinite(view.sceneCameraOffset)) offsets[String(index)] = view.sceneCameraOffset!;
       return offsets;
     }, {}));
   }, [hydrated, product, masterArea]);
@@ -131,18 +134,17 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     [product, masterViewId],
   );
 
-  const activeSceneView = useMemo(
-    () => product?.views.find((view) => view.id === sceneViewId) ?? product?.views[0],
-    [product, sceneViewId],
-  );
+  const activeSceneView = product?.views[sceneViewIndex] ?? product?.views[0];
+  const sceneViewId = activeSceneView?.id ?? '';
+  const sceneViewKey = String(sceneViewIndex);
 
   const activeSceneArea = useMemo(
     () => viewPrintAreaToPercent(activeSceneView, product?.canvasWidth, product?.canvasHeight),
     [activeSceneView, product?.canvasWidth, product?.canvasHeight],
   );
-  const activeScenePlacement = scenePlacements[sceneViewId] ?? DEFAULT_SCENE_3D_PLACEMENT;
-  const activeSceneLighting = sceneLightings[sceneViewId] ?? DEFAULT_SCENE_LIGHTING;
-  const activeSceneViewIndex = Math.max(0, product?.views.findIndex((view) => view.id === sceneViewId) ?? 0);
+  const activeScenePlacement = scenePlacements[sceneViewKey] ?? DEFAULT_SCENE_3D_PLACEMENT;
+  const activeSceneLighting = sceneLightings[sceneViewKey] ?? DEFAULT_SCENE_LIGHTING;
+  const activeSceneViewIndex = sceneViewIndex;
   latestPlacementRef.current = { viewId: sceneViewId, placement: activeScenePlacement };
   useEffect(() => {
     const handlePointerMoveAfterRelease = (event: PointerEvent) => {
@@ -218,24 +220,24 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   const updateScenePlacement = (patch: Partial<typeof DEFAULT_SCENE_3D_PLACEMENT>) => {
     setScenePlacements((current) => ({
       ...current,
-      [sceneViewId]: { ...DEFAULT_SCENE_3D_PLACEMENT, ...current[sceneViewId], ...patch },
+      [sceneViewKey]: { ...DEFAULT_SCENE_3D_PLACEMENT, ...current[sceneViewKey], ...patch },
     }));
     setIsDirty(true);
   };
   const commitScenePlacementControl = (key: 'x' | 'y' | 'scale', value: number) => {
-    const nextPlacement = { ...DEFAULT_SCENE_3D_PLACEMENT, ...scenePlacements[sceneViewId], [key]: value };
+    const nextPlacement = { ...DEFAULT_SCENE_3D_PLACEMENT, ...scenePlacements[sceneViewKey], [key]: value };
     placementDebugRef.current = {
       awaitingPointerMove: true,
       awaitingScroll: true,
       releasedAt: performance.now(),
       control: key,
       value,
-      viewId: sceneViewId,
+      viewId: sceneViewKey,
       placement: nextPlacement,
     };
     console.info('[scene-3d-debug] encuadre:control-confirmado', {
       productId,
-      viewId: sceneViewId,
+      viewId: sceneViewKey,
       control: key,
       value,
       placement: nextPlacement,
@@ -315,7 +317,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     setFeedback(null);
     try {
       const imageUrl = await compressImageFileToDataUrl(file, REVIEW_IMAGE_MAX_DIM, REVIEW_IMAGE_QUALITY);
-      setSceneBackgrounds((current) => ({ ...current, [sceneViewId]: imageUrl }));
+      setSceneBackgrounds((current) => ({ ...current, [sceneViewKey]: imageUrl }));
       setIsDirty(true);
     } catch {
       setFeedback(`No se pudo procesar el fondo para «${activeSceneView?.name ?? 'esta vista'}».`);
@@ -332,7 +334,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     setFeedback(null);
     try {
       const imageUrl = await compressImageFileToDataUrl(file, REVIEW_IMAGE_MAX_DIM, REVIEW_IMAGE_QUALITY, true);
-      setSceneForegrounds((current) => ({ ...current, [sceneViewId]: imageUrl }));
+      setSceneForegrounds((current) => ({ ...current, [sceneViewKey]: imageUrl }));
       setIsDirty(true);
     } catch {
       setFeedback(`No se pudo procesar la capa frontal para «${activeSceneView?.name ?? 'esta vista'}».`);
@@ -344,10 +346,10 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   const updateSceneForegroundPlacement = (patch: Partial<{ x: number; y: number; scale: number }>) => {
     setSceneForegroundPlacements((current) => ({
       ...current,
-      [sceneViewId]: {
-        x: patch.x ?? current[sceneViewId]?.x ?? 0,
-        y: patch.y ?? current[sceneViewId]?.y ?? 0,
-        scale: patch.scale ?? current[sceneViewId]?.scale ?? 1,
+      [sceneViewKey]: {
+        x: patch.x ?? current[sceneViewKey]?.x ?? 0,
+        y: patch.y ?? current[sceneViewKey]?.y ?? 0,
+        scale: patch.scale ?? current[sceneViewKey]?.scale ?? 1,
       },
     }));
     setIsDirty(true);
@@ -355,12 +357,12 @@ export default function AdminReviewGallery({ productId }: { productId: string })
   const updateSceneLighting = (patch: Partial<typeof DEFAULT_SCENE_LIGHTING>) => {
     setSceneLightings((current) => ({
       ...current,
-      [sceneViewId]: { ...DEFAULT_SCENE_LIGHTING, ...current[sceneViewId], ...patch },
+      [sceneViewKey]: { ...DEFAULT_SCENE_LIGHTING, ...current[sceneViewKey], ...patch },
     }));
     setIsDirty(true);
   };
   const updateSceneCameraOffset = (value: number) => {
-    setSceneCameraOffsets((current) => ({ ...current, [sceneViewId]: value }));
+    setSceneCameraOffsets((current) => ({ ...current, [sceneViewKey]: value }));
     setIsDirty(true);
   };
 
@@ -394,32 +396,29 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     setAspectRatios((current) => (current[id] ? current : { ...current, [id]: width / height }));
   };
 
-  // REQUISITO 3: persiste masterPrintArea + reviewGallery en el producto.
+  // Este apartado guarda únicamente ajustes de escena 3D. Los datos 2D
+  // existentes (masterPrintArea y reviewGallery) se conservan sin modificarlos.
   const handleSave = () => {
-    if (!product || !masterArea) return;
-    if (hasUnreviewedAreas) {
-      setFeedback('Ajusta o confirma la zona de impresión de cada foto nueva antes de guardar.');
-      notify({ type: 'warning', title: 'Falta revisar una zona', message: 'Confirma el área imprimible de cada foto nueva antes de guardar.' });
-      return;
-    }
+    if (!product) return;
     updateProduct({
       ...product,
-      masterPrintArea: { ...masterArea, viewId: masterViewId },
-      reviewGallery: items,
-      views: product.views.map((view) => ({
-        ...view,
-        ...(sceneBackgrounds[view.id] ? { sceneBackgroundUrl: sceneBackgrounds[view.id] } : { sceneBackgroundUrl: undefined }),
-        ...(scenePlacements[view.id] ? { scene3DPlacement: scenePlacements[view.id] } : { scene3DPlacement: undefined }),
-        ...(sceneForegrounds[view.id] ? { sceneForegroundUrl: sceneForegrounds[view.id] } : { sceneForegroundUrl: undefined }),
-        ...(sceneForegroundPlacements[view.id] ? { sceneForegroundPlacement: sceneForegroundPlacements[view.id] } : { sceneForegroundPlacement: undefined }),
-        ...(sceneLightings[view.id] ? { sceneLighting: sceneLightings[view.id] } : { sceneLighting: undefined }),
-        ...(Number.isFinite(sceneCameraOffsets[view.id]) ? { sceneCameraOffset: sceneCameraOffsets[view.id] } : { sceneCameraOffset: undefined }),
-      })),
+      views: product.views.map((view, index) => {
+        const key = String(index);
+        return {
+          ...view,
+          ...(sceneBackgrounds[key] ? { sceneBackgroundUrl: sceneBackgrounds[key] } : { sceneBackgroundUrl: undefined }),
+          ...(scenePlacements[key] ? { scene3DPlacement: scenePlacements[key] } : { scene3DPlacement: undefined }),
+          ...(sceneForegrounds[key] ? { sceneForegroundUrl: sceneForegrounds[key] } : { sceneForegroundUrl: undefined }),
+          ...(sceneForegroundPlacements[key] ? { sceneForegroundPlacement: sceneForegroundPlacements[key] } : { sceneForegroundPlacement: undefined }),
+          ...(sceneLightings[key] ? { sceneLighting: sceneLightings[key] } : { sceneLighting: undefined }),
+          ...(Number.isFinite(sceneCameraOffsets[key]) ? { sceneCameraOffset: sceneCameraOffsets[key] } : { sceneCameraOffset: undefined }),
+        };
+      }),
     });
     setIsDirty(false);
     setStorageBlocked(false);
-    setFeedback(`Guardado: ${items.length} ${items.length === 1 ? 'foto' : 'fotos'} en la pestaña Revisar.`);
-    notify({ type: 'success', title: 'Configuración guardada', message: `${items.length} ${items.length === 1 ? 'foto lifestyle' : 'fotos lifestyle'} guardadas.` });
+    setFeedback('Configuración de escenas 3D guardada por vista.');
+    notify({ type: 'success', title: 'Escenas 3D guardadas', message: 'Se guardaron los ajustes del modelo y sus capas para cada vista.' });
   };
 
   // Vista del JSON exacto que se persiste (útil para validar la integración).
@@ -480,14 +479,13 @@ export default function AdminReviewGallery({ productId }: { productId: string })
           </Link>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-lg font-bold text-slate-900">{product.name}</h1>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Pestaña Revisar · Fotos lifestyle</p>
+            <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Escenas de producto · Vista 3D</p>
           </div>
           {isDirty && <span className="hidden rounded-full bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-700 sm:inline">Cambios sin guardar</span>}
           <button
             type="button"
             onClick={handleSave}
-            disabled={storageBlocked || hasUnreviewedAreas}
-            title={hasUnreviewedAreas ? 'Revisa la zona de impresión de las fotos nuevas antes de guardar' : undefined}
+            disabled={storageBlocked}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <Check className="h-4 w-4" /> {isDirty ? 'Guardar cambios' : 'Guardar'}
@@ -509,8 +507,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
           <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700">{feedback}</p>
         )}
 
-        {/* ── 1 · Zona Segura Maestra de referencia ─────────────────────────── */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:p-5">
+        {false && <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-800">1 · Zona Segura Maestra de referencia</h2>
@@ -604,31 +601,29 @@ export default function AdminReviewGallery({ productId }: { productId: string })
               </div>
             </div>
           )}
-        </section>
+        </section>}
 
-        {/* ── 2 · Fotos lifestyle / ángulos adicionales ─────────────────────── */}
+        {/* Las herramientas 2D quedan ocultas temporalmente; sus datos se
+            conservan. Este apartado se centra en las escenas 3D por vista. */}
         <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-slate-800">2 · Fotos lifestyle y ángulos adicionales</h2>
+              <h2 className="text-sm font-semibold text-slate-800">Escenas 3D por vista</h2>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">
-                Estas escenas pertenecen a «{activeSceneView?.name ?? activeSceneView?.label ?? activeSceneView?.id}».
-                Sube fotos de esa vista; cada una conserva su propia zona y no modifica las escenas de las demás vistas.
+                Configura el fondo, encuadre, iluminación y capas del modelo para «{activeSceneView?.name ?? activeSceneView?.label ?? activeSceneView?.id}».
+                Cada vista conserva su propia escena 3D.
               </p>
             </div>
             <label className="text-xs font-semibold text-slate-500">
               Vista a configurar
               <select
-                value={sceneViewId}
-                onChange={(event) => setSceneViewId(event.target.value)}
+                value={String(sceneViewIndex)}
+                onChange={(event) => setSceneViewIndex(Number(event.target.value))}
                 className="mt-1 block h-9 min-w-[160px] rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-800 focus:border-indigo-400 focus:outline-none"
               >
-                {product.views.map((view) => <option key={view.id} value={view.id}>{view.name ?? view.label ?? view.id}</option>)}
+                {product.views.map((view, index) => <option key={`${view.id}-${index}`} value={index}>{view.name ?? view.label ?? view.id}</option>)}
               </select>
             </label>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-600">
-              {activeItems.length} {activeItems.length === 1 ? 'escena' : 'escenas'} en esta vista
-            </span>
           </div>
 
           <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
@@ -636,8 +631,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
               <div className="max-w-2xl">
                 <h3 className="text-xs font-semibold text-slate-800">Fondo ambiental para el modelo 3D</h3>
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                  Este fondo se usa detrás del modelo cuando el cliente elige 3D. Sube una imagen del ambiente sin el producto;
-                  las fotos con el producto impreso se configuran arriba para la opción 2D.
+                  Este fondo se muestra detrás del modelo 3D. Configura una escena independiente para cada vista.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -648,15 +642,15 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                   disabled={isUploading}
                   className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:cursor-wait disabled:opacity-60"
                 >
-                  {sceneBackgrounds[sceneViewId] ? 'Cambiar fondo 3D' : 'Agregar fondo 3D'}
+                  {sceneBackgrounds[sceneViewKey] ? 'Cambiar fondo 3D' : 'Agregar fondo 3D'}
                 </button>
-                {sceneBackgrounds[sceneViewId] && (
+                {sceneBackgrounds[sceneViewKey] && (
                   <button
                     type="button"
                     onClick={() => {
                       setSceneBackgrounds((current) => {
                         const next = { ...current };
-                        delete next[sceneViewId];
+                        delete next[sceneViewKey];
                         return next;
                       });
                       setIsDirty(true);
@@ -671,22 +665,29 @@ export default function AdminReviewGallery({ productId }: { productId: string })
               </div>
             </div>
             <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(250px,0.65fr)]">
-              <div ref={sceneViewerRef} className="h-[300px] overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+              <div ref={sceneViewerRef} className="h-[360px] overflow-hidden rounded-lg border border-slate-200 bg-slate-100 lg:sticky lg:top-20 lg:self-start xl:h-[420px]">
                 {product.model3dUrl ? (
                   <Product3DViewer
+                    // Cada vista tiene su propia cámara y estado interno de OrbitControls.
+                    // Al cambiarla, remonta el visor para que no herede el encuadre anterior.
+                    key={sceneViewKey}
                     product={product}
                     componentColors={{}}
                     enabledMeshNames={[]}
+                    // Mantiene el modo de vista previa independiente del lienzo Fabric;
+                    // informa el índice y el total de vistas para orientar cada cara;
+                    // hideSafeAreaOverlay oculta la guía visual sobre el modelo.
                     showSafeAreaGuide
                     safeArea={{ left: 0, top: 0, width: 800, height: 800, viewIndex: activeSceneViewIndex, viewCount: Math.max(1, product.views.length), canvasWidth: 800, canvasHeight: 800 }}
+                    hideSafeAreaOverlay
                     activeViewIndex={activeSceneViewIndex}
                     activeViewName={activeSceneView?.name || activeSceneView?.label}
-                    sceneBackgroundUrl={sceneBackgrounds[sceneViewId]}
+                    sceneBackgroundUrl={sceneBackgrounds[sceneViewKey]}
                     scene3DPlacement={activeScenePlacement}
-                    sceneForegroundUrl={sceneForegrounds[sceneViewId]}
-                    sceneForegroundPlacement={sceneForegroundPlacements[sceneViewId] ?? { x: 0, y: 0, scale: 1 }}
+                    sceneForegroundUrl={sceneForegrounds[sceneViewKey]}
+                    sceneForegroundPlacement={sceneForegroundPlacements[sceneViewKey] ?? { x: 0, y: 0, scale: 1 }}
                     sceneLighting={activeSceneLighting}
-                    sceneCameraOffset={sceneCameraOffsets[sceneViewId] ?? 0}
+                    sceneCameraOffset={sceneCameraOffsets[sceneViewKey] ?? 0}
                     staticView
                   />
                 ) : (
@@ -727,8 +728,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                   <h4 className="text-xs font-semibold text-slate-800">Integrar luz y sombra</h4>
                   <p className="mt-1 text-[11px] leading-relaxed text-slate-500">Ajusta la luz del modelo para acercarla a la iluminación del fondo. Los cambios se guardan por vista.</p>
                   <label className="mt-3 block text-[11px] font-semibold text-slate-600">
-                    <span className="mb-1 flex items-center justify-between">Ángulo de cámara para perspectiva<span className="font-mono text-slate-500">{(sceneCameraOffsets[sceneViewId] ?? 0).toFixed(0)}°</span></span>
-                    <input type="range" min={-30} max={30} step={1} value={sceneCameraOffsets[sceneViewId] ?? 0} onChange={(event) => updateSceneCameraOffset(Number(event.target.value))} className="w-full accent-indigo-600" aria-label="Ángulo de cámara para perspectiva" />
+                    <span className="mb-1 flex items-center justify-between">Ángulo de cámara para perspectiva<span className="font-mono text-slate-500">{(sceneCameraOffsets[sceneViewKey] ?? 0).toFixed(0)}°</span></span>
+                    <input type="range" min={-30} max={30} step={1} value={sceneCameraOffsets[sceneViewKey] ?? 0} onChange={(event) => updateSceneCameraOffset(Number(event.target.value))} className="w-full accent-indigo-600" aria-label="Ángulo de cámara para perspectiva" />
                   </label>
                   {([
                     ['ambient', 'Luz ambiental', 0, 2, 0.05],
@@ -755,20 +756,20 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                     </div>
                     <input ref={sceneForegroundInputRef} type="file" accept="image/png,image/webp" className="sr-only" onChange={handleSceneForegroundFile} />
                     <button type="button" onClick={() => sceneForegroundInputRef.current?.click()} disabled={isUploading} className="shrink-0 rounded-lg border border-sky-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50">
-                      {sceneForegrounds[sceneViewId] ? 'Cambiar capa' : 'Subir PNG'}
+                      {sceneForegrounds[sceneViewKey] ? 'Cambiar capa' : 'Subir PNG'}
                     </button>
                   </div>
-                  {sceneForegrounds[sceneViewId] && <div className="mt-3 flex items-center gap-3">
-                    <img src={sceneForegrounds[sceneViewId]} alt="Capa frontal transparente" className="h-16 w-24 rounded-lg border border-slate-200 bg-[linear-gradient(45deg,#e2e8f0_25%,transparent_25%,transparent_75%,#e2e8f0_75%),linear-gradient(45deg,#e2e8f0_25%,white_25%,white_75%,#e2e8f0_75%)] [background-position:0_0,8px_8px] [background-size:16px_16px] object-contain" />
-                    <button type="button" onClick={() => { setSceneForegrounds((current) => { const next = { ...current }; delete next[sceneViewId]; return next; }); setIsDirty(true); }} className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50">Quitar</button>
+                  {sceneForegrounds[sceneViewKey] && <div className="mt-3 flex items-center gap-3">
+                    <img src={sceneForegrounds[sceneViewKey]} alt="Capa frontal transparente" className="h-16 w-24 rounded-lg border border-slate-200 bg-[linear-gradient(45deg,#e2e8f0_25%,transparent_25%,transparent_75%,#e2e8f0_75%),linear-gradient(45deg,#e2e8f0_25%,white_25%,white_75%,#e2e8f0_75%)] [background-position:0_0,8px_8px] [background-size:16px_16px] object-contain" />
+                    <button type="button" onClick={() => { setSceneForegrounds((current) => { const next = { ...current }; delete next[sceneViewKey]; return next; }); setIsDirty(true); }} className="rounded-lg border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50">Quitar</button>
                   </div>}
-                  {sceneForegrounds[sceneViewId] && <div className="mt-3 space-y-3">
+                  {sceneForegrounds[sceneViewKey] && <div className="mt-3 space-y-3">
                     {([
                       ['x', 'Horizontal', -40, 40, 1, '%'],
                       ['y', 'Vertical', -40, 40, 1, '%'],
                       ['scale', 'Tamaño', 0.5, 1.8, 0.05, '×'],
                     ] as const).map(([key, label, min, max, step, suffix]) => {
-                      const placement = sceneForegroundPlacements[sceneViewId] ?? DEFAULT_SCENE_3D_PLACEMENT;
+                      const placement = sceneForegroundPlacements[sceneViewKey] ?? DEFAULT_SCENE_3D_PLACEMENT;
                       return <label key={key} className="block text-[11px] font-semibold text-slate-600">
                         <span className="mb-1 flex items-center justify-between">Capa · {label}<span className="font-mono text-slate-500">{key === 'scale' ? placement[key].toFixed(2) : placement[key]}{suffix}</span></span>
                         <input type="range" min={min} max={max} step={step} value={placement[key]} onChange={(event) => updateSceneForegroundPlacement({ [key]: Number(event.target.value) })} className="w-full accent-sky-600" aria-label={`${label} de la capa frontal`} />
@@ -781,6 +782,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
             </div>
           </div>
 
+          {false && <>
           <input ref={fileInputRef} type="file" accept="image/*" multiple className="sr-only" onChange={handleFiles} />
           <button
             type="button"
@@ -868,10 +870,10 @@ export default function AdminReviewGallery({ productId }: { productId: string })
               })}
             </ul>
           )}
+          </>}
         </section>
 
-        {/* ── 3 · Configuración JSON resultante ─────────────────────────────── */}
-        <details className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:p-5">
+        {false && <details className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:p-5">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-800">3 · Configuración JSON guardada</h2>
@@ -882,7 +884,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
           <pre className="mt-4 max-h-[420px] overflow-auto rounded-lg bg-slate-900 p-4 font-mono text-[11px] leading-relaxed text-slate-100">
             {JSON.stringify(payload, null, 2)}
           </pre>
-        </details>
+        </details>}
       </main>
 
       {/* Barra fija inferior: atajo de guardado, mismo patrón que el editor. */}
@@ -890,10 +892,8 @@ export default function AdminReviewGallery({ productId }: { productId: string })
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
           <p className="text-xs text-slate-500">
             {isDirty
-              ? hasUnreviewedAreas
-                ? 'Ajusta o confirma la zona de las fotos nuevas para habilitar el guardado.'
-                : 'Tienes cambios sin guardar en la pestaña Revisar.'
-              : 'Todo guardado. La configuración ya vive en el producto (masterPrintArea + reviewGallery).'}
+              ? 'Tienes cambios sin guardar en las escenas 3D.'
+              : 'La configuración de escenas 3D está guardada por vista.'}
           </p>
           <div className="flex items-center gap-2">
             <Link href={`/editor/${product.id}`} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
@@ -902,7 +902,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
             <button
               type="button"
               onClick={handleSave}
-              disabled={storageBlocked || hasUnreviewedAreas}
+              disabled={storageBlocked}
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <Save className="h-4 w-4" /> Guardar configuración
