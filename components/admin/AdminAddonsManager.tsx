@@ -6,6 +6,7 @@ import { useProductStore } from '@/src/store/useProductStore';
 import type { Addon, AddonCategory, AddonInput } from '@/types/addon';
 import { createAddon, deleteAddon, getAddons, toggleAddonStatus, updateAddon } from '@/services/addonsService.js';
 import AddonFormModal from '@/components/admin/AddonFormModal';
+import { notify } from '@/src/utils/notifications';
 
 const categoryNames: Record<AddonCategory, string> = { finishes: 'Acabado físico', packaging: 'Empaque de regalo', accessories: 'Accesorios', certifications: 'Certificación' };
 const appliesToNames: Record<Addon['appliesTo'], string> = { product: 'Producto', side: 'Por cara', canvas: 'Canvas' };
@@ -34,10 +35,11 @@ export default function AdminAddonsManager() {
       }
     });
     setShowForm(false); setEditing(null); await refresh();
+    notify({ type: 'success', title: editing ? 'Extra actualizado' : 'Extra creado', message: savedAddon.name });
   };
   const openCreate = () => { setEditing(null); setShowForm(true); };
-  const remove = async (addon: Addon) => { if (!window.confirm(`¿Eliminar “${addon.name}”? Esta acción no se puede deshacer.`)) return; setBusyId(addon.id); try { await deleteAddon(addon.id); products.forEach((product) => { if (product.availableAddonIds?.includes(addon.id)) updateProduct({ ...product, availableAddonIds: product.availableAddonIds.filter((id) => id !== addon.id) }); }); setAddons((items) => items.filter((item) => item.id !== addon.id)); } catch { setError('No se pudo eliminar el extra.'); } finally { setBusyId(null); } };
-  const toggle = async (addon: Addon) => { setBusyId(addon.id); try { const updated = await toggleAddonStatus(addon.id); setAddons((items) => items.map((item) => item.id === addon.id ? updated : item)); } catch { setError('No se pudo cambiar el estado del extra.'); } finally { setBusyId(null); } };
+  const remove = async (addon: Addon) => { if (!window.confirm(`¿Eliminar “${addon.name}”? Esta acción no se puede deshacer.`)) return; setBusyId(addon.id); try { await deleteAddon(addon.id); products.forEach((product) => { if (product.availableAddonIds?.includes(addon.id)) updateProduct({ ...product, availableAddonIds: product.availableAddonIds.filter((id) => id !== addon.id) }); }); setAddons((items) => items.filter((item) => item.id !== addon.id)); notify({ type: 'success', title: 'Extra eliminado', message: addon.name }); } catch { setError('No se pudo eliminar el extra.'); notify({ type: 'error', title: 'No se pudo eliminar el extra', message: addon.name }); } finally { setBusyId(null); } };
+  const toggle = async (addon: Addon) => { setBusyId(addon.id); try { const updated = await toggleAddonStatus(addon.id); setAddons((items) => items.map((item) => item.id === addon.id ? updated : item)); notify({ type: 'success', title: updated.isActive ? 'Extra activado' : 'Extra desactivado', message: addon.name }); } catch { setError('No se pudo cambiar el estado del extra.'); notify({ type: 'error', title: 'No se pudo cambiar el estado', message: addon.name }); } finally { setBusyId(null); } };
 
   const stats = [{ label: 'Extras en catálogo', value: addons.length }, { label: 'Activos', value: addons.filter((addon) => addon.isActive).length }, { label: 'Con texto personalizado', value: addons.filter((addon) => addon.requiresInput).length }];
   return <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 lg:px-10"><div className="mx-auto max-w-7xl">

@@ -9,6 +9,7 @@ import { compressImageFileToDataUrl } from '@/src/utils/imageCompression';
 import MockupAreaPicker from '@/components/admin/MockupAreaPicker';
 import type { PrintAreaPercent, ReviewGalleryImage, SafeAreaPoint, SafeAreaShape } from '@/src/config/products';
 import { safeAreaPolygonSignature } from '@/src/utils/safeAreaPolygon';
+import { notify } from '@/src/utils/notifications';
 import {
   percentToPickableArea,
   pickableAreaToPercent,
@@ -83,7 +84,10 @@ export default function AdminReviewGallery({ productId }: { productId: string })
 
   // Avvisa si localStorage quedó sin cuota al guardar base64 de las fotos.
   useEffect(() => {
-    const onQuotaError = () => setStorageBlocked(true);
+    const onQuotaError = () => {
+      setStorageBlocked(true);
+      notify({ type: 'error', title: 'Almacenamiento lleno', message: 'No se guardaron los cambios. Reduce el tamaño de las imágenes e inténtalo de nuevo.' });
+    };
     window.addEventListener('editor:storage-quota-error', onQuotaError);
     return () => window.removeEventListener('editor:storage-quota-error', onQuotaError);
   }, []);
@@ -395,6 +399,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     if (!product || !masterArea) return;
     if (hasUnreviewedAreas) {
       setFeedback('Ajusta o confirma la zona de impresión de cada foto nueva antes de guardar.');
+      notify({ type: 'warning', title: 'Falta revisar una zona', message: 'Confirma el área imprimible de cada foto nueva antes de guardar.' });
       return;
     }
     updateProduct({
@@ -414,6 +419,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
     setIsDirty(false);
     setStorageBlocked(false);
     setFeedback(`Guardado: ${items.length} ${items.length === 1 ? 'foto' : 'fotos'} en la pestaña Revisar.`);
+    notify({ type: 'success', title: 'Configuración guardada', message: `${items.length} ${items.length === 1 ? 'foto lifestyle' : 'fotos lifestyle'} guardadas.` });
   };
 
   // Vista del JSON exacto que se persiste (útil para validar la integración).

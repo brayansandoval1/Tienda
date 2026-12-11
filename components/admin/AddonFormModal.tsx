@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { Addon, AddonAppliesTo, AddonCategory, AddonInput } from '@/types/addon';
 import type { Product } from '@/src/store/useProductStore';
+import { notify } from '@/src/utils/notifications';
 
 const categories: { value: AddonCategory; label: string }[] = [
   { value: 'finishes', label: 'Acabado físico' }, { value: 'packaging', label: 'Empaque de regalo' },
@@ -46,7 +47,11 @@ export default function AddonFormModal({ addon, products, onClose, onSave }: {
       await onSave({ name: name.trim(), badge: badge.trim() || undefined, category, price: Number(price), appliesTo, perSide, description: description.trim(), requiresInput,
         ...(requiresInput ? { inputConfig: { label: label.trim(), placeholder: placeholder.trim(), maxLength: Math.max(1, Number(maxLength) || 30) } } : {}),
         applicableProducts, isActive });
-    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo guardar el extra.'); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'No se pudo guardar el extra.';
+      setError(message);
+      notify({ type: 'error', title: 'No se pudo guardar el extra', message });
+    }
     finally { setSaving(false); }
   };
   const toggleProduct = (id: string) => setApplicableProducts((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);

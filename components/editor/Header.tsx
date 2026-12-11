@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ChevronRight, Download, Save, X } from 'lucide-react';
 import type { SaveDesignResult } from '@/src/types/editorDesign';
+import { notify } from '@/src/utils/notifications';
 
 export type EditorStep = 'design' | 'review';
 
@@ -20,10 +21,12 @@ export default function Header({ activeStep, onStepChange, canContinue = true, p
       if (result.valid) {
         setSaveState('saved');
         setSaveMessage('Diseño listo para enviar a la API.');
+        notify({ type: 'success', title: 'Diseño preparado', message: 'Tus vistas están listas para guardar o enviar.' });
         return;
       }
       setSaveState('error');
       setSaveMessage(result.errors.join(' '));
+      notify({ type: 'error', title: 'No se pudo preparar el diseño', message: result.errors.join(' ') });
     };
 
     window.addEventListener('editor:save-result', handleSaveResult);
@@ -35,11 +38,13 @@ export default function Header({ activeStep, onStepChange, canContinue = true, p
       const count = (event as CustomEvent<{ viewCount?: number }>).detail?.viewCount ?? 1;
       setDownloadState('done');
       setDownloadMessage(`Descarga lista: ${count} ${count === 1 ? 'vista individual' : 'vistas individuales'} y un PNG panorámico en un archivo ZIP.`);
+      notify({ type: 'success', title: 'Archivos listos', message: `Se prepararon ${count} ${count === 1 ? 'vista' : 'vistas'} y el PNG panorámico.` });
     };
     const handleExportError = (event: Event) => {
       const message = (event as CustomEvent<{ message?: string }>).detail?.message;
       setDownloadState('error');
       setDownloadMessage(message || 'No se pudieron preparar los archivos de imprenta.');
+      notify({ type: 'error', title: 'Falló la exportación', message: message || 'No se pudieron preparar los archivos de imprenta.' });
     };
     window.addEventListener('editor:export-started', handleExportStarted);
     window.addEventListener('editor:export-completed', handleExportCompleted);
@@ -55,6 +60,7 @@ export default function Header({ activeStep, onStepChange, canContinue = true, p
   const handleSave = () => {
     setSaveState('saving');
     setSaveMessage('Preparando archivos de alta resolución...');
+    notify({ type: 'info', title: 'Preparando tu diseño', message: 'Estamos generando los archivos de alta resolución.' });
     window.dispatchEvent(new CustomEvent('editor:save-design'));
   };
 
@@ -113,6 +119,7 @@ export default function Header({ activeStep, onStepChange, canContinue = true, p
             onClick={() => {
               setDownloadState('downloading');
               setDownloadMessage('Preparando archivos de alta resolución…');
+              notify({ type: 'info', title: 'Preparando archivos', message: 'La descarga puede tardar unos segundos.' });
               window.dispatchEvent(new CustomEvent('editor:export-print'));
             }}
             className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"

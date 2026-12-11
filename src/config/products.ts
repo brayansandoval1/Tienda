@@ -213,6 +213,10 @@ export interface Product {
   publicationStatus?: 'draft' | 'published';
   /** Controla si el producto aparece disponible en el catálogo público. */
   isActive?: boolean;
+  /** Si está activo, stockQuantity representa las unidades disponibles para venta. */
+  trackInventory?: boolean;
+  /** Existencias actuales; se ignora cuando trackInventory está desactivado. */
+  stockQuantity?: number;
   /** Portada lifestyle lista para el catálogo (producto + diseño + escena). */
   catalogCoverUrl?: string;
   /** Encuadre exacto del modelo usado al capturar la portada publicada. */

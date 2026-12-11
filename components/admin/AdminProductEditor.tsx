@@ -21,12 +21,13 @@ import { getDraft, type Draft3DViewPose } from '@/src/utils/designDraftStorage';
 import { deleteProductDesignTemplate, getProductDesignTemplate, saveProductDesignTemplate } from '@/src/utils/templateStorage';
 import type { FabricCanvasLike, PrintAreaBounds, PrintViewSnapshot } from '@/components/editor/Product3DViewer';
 import { PRODUCT_COLOR_PALETTE } from '@/src/config/productColorPalette';
+import { notify } from '@/src/utils/notifications';
 
 const Product3DViewer = dynamic(() => import('@/components/editor/Product3DViewer'), { ssr: false, loading: () => <div className="grid h-full min-h-[280px] place-items-center text-xs text-slate-500">Cargando visor 3D…</div> });
 
 type ProductViewForm = { id: string; name: string; mockupUrl: string; x: string; y: string; width: string; height: string; shape: SafeAreaShape; radius: string; /** Nodos del contorno libre serializados ('' = forma paramétrica). */ polygon: string; area3D: PrintArea; surfaceX: string; surfaceY: string; surfaceWidth: string; surfaceHeight: string; surfaceCustomized: boolean };
 type CatalogDisplayColor = { name: string; color: string };
-type ProductForm = { name: string; description: string; price: string; discountPercentage: string; category: string; printWidthCm: string; printHeightCm: string; model3dUrl: string; textureWidth: string; textureHeight: string; catalogColors: CatalogDisplayColor[]; hasMultipleSides: boolean; extraSidePrice: string; fullWrapPrice: string; sidesPricingMode: 'per_side' | 'wrap'; setupFee: string; minimumQuantity: string; volumeDiscounts: Array<{ minQty: string; discountPercentage: string }>; availableAddonIds: string[]; customizableParts: CustomizablePart[]; options: ProductOption[]; views: ProductViewForm[] };
+type ProductForm = { name: string; description: string; price: string; discountPercentage: string; category: string; trackInventory: boolean; stockQuantity: string; printWidthCm: string; printHeightCm: string; model3dUrl: string; textureWidth: string; textureHeight: string; catalogColors: CatalogDisplayColor[]; hasMultipleSides: boolean; extraSidePrice: string; fullWrapPrice: string; sidesPricingMode: 'per_side' | 'wrap'; setupFee: string; minimumQuantity: string; volumeDiscounts: Array<{ minQty: string; discountPercentage: string }>; availableAddonIds: string[]; customizableParts: CustomizablePart[]; options: ProductOption[]; views: ProductViewForm[] };
 type ProductFormTab = 'basics' | 'pricing' | 'model' | 'views' | 'variants' | 'template';
 type MeshInspection = { name: string; vertexCount: number; triangleCount: number; dimensions: string; materialNames: string[]; uvCount: number; uvRange: string | null; uvOutsideCount: number; overlappingUvTriangles: number };
 type MeshInspectionState = { status: 'idle' | 'loading' | 'success' | 'error'; message: string; meshes: MeshInspection[] };
@@ -163,7 +164,7 @@ const serializePrintArea3D = (area: PrintArea) => {
     nodes,
   };
 };
-const emptyForm = (): ProductForm => ({ name: '', description: '', price: '', discountPercentage: '0', category: '', printWidthCm: '', printHeightCm: '', model3dUrl: '', textureWidth: String(DEFAULT_MESH_SETTINGS.textureWidth), textureHeight: String(DEFAULT_MESH_SETTINGS.textureHeight), catalogColors: DEFAULT_CATALOG_COLORS.map((color) => ({ ...color })), hasMultipleSides: false, extraSidePrice: '0', fullWrapPrice: '0', sidesPricingMode: 'per_side', setupFee: '0', minimumQuantity: '1', volumeDiscounts: [], availableAddonIds: [], customizableParts: [], options: [], views: [createViewForm(0)] });
+const emptyForm = (): ProductForm => ({ name: '', description: '', price: '', discountPercentage: '0', category: '', trackInventory: false, stockQuantity: '0', printWidthCm: '', printHeightCm: '', model3dUrl: '', textureWidth: String(DEFAULT_MESH_SETTINGS.textureWidth), textureHeight: String(DEFAULT_MESH_SETTINGS.textureHeight), catalogColors: DEFAULT_CATALOG_COLORS.map((color) => ({ ...color })), hasMultipleSides: false, extraSidePrice: '0', fullWrapPrice: '0', sidesPricingMode: 'per_side', setupFee: '0', minimumQuantity: '1', volumeDiscounts: [], availableAddonIds: [], customizableParts: [], options: [], views: [createViewForm(0)] });
 
 const normalizeViewIds = (views: ProductViewForm[]): ProductViewForm[] => {
   const usedIds = new Set<string>();
@@ -182,6 +183,8 @@ const toForm = (product: Product): ProductForm => ({
   price: String(product.basePrice ?? product.price),
   discountPercentage: String(product.discountPercentage ?? 0),
   category: product.category,
+  trackInventory: product.trackInventory === true,
+  stockQuantity: String(Math.max(0, Math.floor(Number(product.stockQuantity) || 0))),
   printWidthCm: product.printWidthCm ? String(product.printWidthCm) : '',
   printHeightCm: product.printHeightCm ? String(product.printHeightCm) : '',
   model3dUrl: product.model3dUrl ?? '',
@@ -352,8 +355,16 @@ export default function AdminProductEditor() {
       && (productCategoryFilter === 'all' || (product.category.trim() || '__uncategorized__') === productCategoryFilter)
       && statusMatches && setupMatches;
   }), [products, productQuery, productCategoryFilter, productStatusFilter, productSetupFilter]);
-  const toggleProductStatus = (product: Product) => updateProduct({ ...product, isActive: product.isActive === false });
-  const togglePublicationStatus = (product: Product) => updateProduct({ ...product, publicationStatus: product.publicationStatus === 'draft' ? 'published' : 'draft' });
+  const toggleProductStatus = (product: Product) => {
+    const isActive = product.isActive === false;
+    updateProduct({ ...product, isActive });
+    notify({ type: 'success', title: isActive ? 'Producto activado' : 'Producto pausado', message: product.name });
+  };
+  const togglePublicationStatus = (product: Product) => {
+    const publicationStatus = product.publicationStatus === 'draft' ? 'published' : 'draft';
+    updateProduct({ ...product, publicationStatus });
+    notify({ type: 'success', title: publicationStatus === 'published' ? 'Producto publicado' : 'Producto volvió a borrador', message: product.name });
+  };
   // Convierte el GLB elegido en el explorador en una URL temporal (blob:) para poder
   // proyectarlo sobre la malla 3D y calibrar la zona segura sin necesidad de una ruta
   // pública. Se revoca automáticamente al cambiar de archivo o desmontar el componente.
@@ -551,18 +562,23 @@ export default function AdminProductEditor() {
     }));
     if (!Object.keys(matchingViews).length) {
       console.error('[catalog-design-debug] No coinciden los IDs de vista del borrador y del producto.', { draftViewIds: Object.keys(draft.views), adminViewIds: form.views.map((view) => view.id) });
-      setTemplateMessage('El borrador no contiene diseños para las vistas actuales del producto. Revisa la consola: los IDs de vista no coinciden.'); return;
+      setTemplateMessage('El borrador no contiene diseños para las vistas actuales del producto. Revisa la consola: los IDs de vista no coinciden.');
+      notify({ type: 'warning', title: 'No coinciden las vistas', message: 'El borrador no tiene diseños para las vistas configuradas en este producto.' });
+      return;
     }
     const template = { schemaVersion: 1 as const, productId: selectedId, updatedAt: Date.now(), views: matchingViews, modelPoses: draft.modelPoses ?? {} };
-    if (!await saveProductDesignTemplate(template)) { setTemplateMessage('No se pudo guardar en el almacenamiento local. Revisa el espacio disponible e inténtalo de nuevo.'); return; }
+    if (!await saveProductDesignTemplate(template)) { setTemplateMessage('No se pudo guardar en el almacenamiento local. Revisa el espacio disponible e inténtalo de nuevo.'); notify({ type: 'error', title: 'No se pudo importar el diseño', message: 'El almacenamiento local no pudo guardar la plantilla. Libera espacio e inténtalo de nuevo.' }); return; }
     console.info('[catalog-design-debug] Plantilla importada en IndexedDB.', JSON.stringify({ productId: selectedId, viewIds: Object.keys(matchingViews), updatedAt: template.updatedAt }));
     setDesignTemplate({ schemaVersion: 1, updatedAt: template.updatedAt, viewIds: Object.keys(matchingViews) });
     setTemplateMessage(`Diseño base importado para ${Object.keys(matchingViews).length} ${Object.keys(matchingViews).length === 1 ? 'vista' : 'vistas'}. Guarda el producto para conservarlo.`);
+    notify({ type: 'success', title: 'Diseño base importado', message: `Se importaron ${Object.keys(matchingViews).length} vistas. Guarda el producto para conservarlo.` });
   };
   const handleDeleteProduct = (productId: string) => {
+    const deletedProduct = products.find((product) => product.id === productId);
     removeProduct(productId);
     void deleteProductDesignTemplate(productId);
     if (selectedId === productId) resetForm();
+    notify({ type: 'success', title: 'Producto eliminado', message: deletedProduct?.name });
   };
   const handleMockupFile = (file?: File) => {
     if (!file || !activeView || !file.type.startsWith('image/')) return;
@@ -612,26 +628,28 @@ export default function AdminProductEditor() {
     const minimumQuantity = Number(form.minimumQuantity);
     const textureWidth = Number(form.textureWidth);
     const textureHeight = Number(form.textureHeight);
+    const stockQuantity = Number(form.stockQuantity);
     const volumeDiscounts = form.volumeDiscounts.map((tier) => ({ minQty: Number(tier.minQty), discountPercentage: Number(tier.discountPercentage) }));
-    if (!Number.isFinite(setupFee) || setupFee < 0) { alert('El cargo de preparación debe ser un monto igual o mayor a cero.'); return; }
-    if (!Number.isInteger(minimumQuantity) || minimumQuantity < 1) { alert('La cantidad mínima debe ser un número entero igual o mayor a uno.'); return; }
-    if (!Number.isInteger(textureWidth) || textureWidth < 1 || !Number.isInteger(textureHeight) || textureHeight < 1) { alert('El ancho y alto de textura 3D deben ser enteros positivos.'); return; }
-    if (volumeDiscounts.some((tier) => !Number.isInteger(tier.minQty) || tier.minQty < 1 || !Number.isFinite(tier.discountPercentage) || tier.discountPercentage < 0 || tier.discountPercentage > 100)) { alert('Revisa los descuentos por volumen: indica una cantidad entera y un descuento entre 0 y 100%.'); return; }
-    if (new Set(volumeDiscounts.map((tier) => tier.minQty)).size !== volumeDiscounts.length) { alert('Cada nivel de descuento por volumen debe tener una cantidad mínima distinta.'); return; }
-    if (form.views.some((view) => !view.mockupUrl.trim())) { alert('Agrega un mockup para cada vista.'); return; }
+    if (!Number.isFinite(setupFee) || setupFee < 0) { notify({ type: 'warning', title: 'Revisa el cargo de preparación', message: 'Debe ser un monto igual o mayor a cero.' }); return; }
+    if (!Number.isInteger(minimumQuantity) || minimumQuantity < 1) { notify({ type: 'warning', title: 'Revisa la cantidad mínima', message: 'Debe ser un número entero igual o mayor a uno.' }); return; }
+    if (form.trackInventory && (!Number.isInteger(stockQuantity) || stockQuantity < 0)) { notify({ type: 'warning', title: 'Revisa el stock', message: 'Debe ser un número entero igual o mayor a cero.' }); return; }
+    if (!Number.isInteger(textureWidth) || textureWidth < 1 || !Number.isInteger(textureHeight) || textureHeight < 1) { notify({ type: 'warning', title: 'Revisa la textura 3D', message: 'El ancho y alto deben ser enteros positivos.' }); return; }
+    if (volumeDiscounts.some((tier) => !Number.isInteger(tier.minQty) || tier.minQty < 1 || !Number.isFinite(tier.discountPercentage) || tier.discountPercentage < 0 || tier.discountPercentage > 100)) { notify({ type: 'warning', title: 'Revisa los descuentos por volumen', message: 'Indica cantidades enteras y descuentos entre 0 y 100%.' }); return; }
+    if (new Set(volumeDiscounts.map((tier) => tier.minQty)).size !== volumeDiscounts.length) { notify({ type: 'warning', title: 'Hay cantidades repetidas', message: 'Cada nivel de descuento debe tener una cantidad mínima distinta.' }); return; }
+    if (form.views.some((view) => !view.mockupUrl.trim())) { notify({ type: 'warning', title: 'Falta un mockup', message: 'Agrega una imagen de mockup para cada vista.' }); return; }
     const invalidSurface = form.views.some((view) => {
       if (!view.surfaceCustomized) return false;
       const x = Number(view.surfaceX), y = Number(view.surfaceY);
       const width = Number(view.surfaceWidth), height = Number(view.surfaceHeight);
       return ![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > 100 || y + height > 100;
     });
-    if (invalidSurface) { alert('El panel 3D debe quedar dentro de la superficie: ajusta el marco azul.'); return; }
-    if (form.customizableParts.length > 0 && !form.model3dUrl.trim()) { alert('Configura una ruta pública o URL para el GLB antes de guardar sus mallas personalizables.'); return; }
-    if (form.customizableParts.some((part) => !part.label.trim() || !part.meshName.trim())) { alert('Completa la etiqueta y el nombre exacto de malla en cada pieza 3D, o elimina las piezas incompletas.'); return; }
+    if (invalidSurface) { notify({ type: 'warning', title: 'Ajusta el panel 3D', message: 'Debe quedar dentro de la superficie indicada por el marco azul.' }); return; }
+    if (form.customizableParts.length > 0 && !form.model3dUrl.trim()) { notify({ type: 'warning', title: 'Falta el modelo 3D', message: 'Configura la URL del GLB antes de guardar las mallas personalizables.' }); return; }
+    if (form.customizableParts.some((part) => !part.label.trim() || !part.meshName.trim())) { notify({ type: 'warning', title: 'Completa las piezas 3D', message: 'Cada pieza necesita etiqueta y nombre exacto de malla.' }); return; }
     const meshNames = form.customizableParts.map((part) => part.meshName.trim().toLocaleLowerCase());
-    if (new Set(meshNames).size !== meshNames.length) { alert('Cada pieza personalizable debe apuntar a un nombre de malla distinto.'); return; }
+    if (new Set(meshNames).size !== meshNames.length) { notify({ type: 'warning', title: 'Hay mallas repetidas', message: 'Cada pieza personalizable debe usar un nombre de malla distinto.' }); return; }
     const printSurfaceCount = form.customizableParts.filter((part) => part.includeInPrint ?? isLikelyPrintSurfaceMesh(part.meshName)).length;
-    if (printSurfaceCount > 1) { alert('Marca una sola malla como superficie imprimible para definir un único color base en el archivo de impresión.'); return; }
+    if (printSurfaceCount > 1) { notify({ type: 'warning', title: 'Revisa la superficie imprimible', message: 'Marca una sola malla para definir el color base del archivo de impresión.' }); return; }
     const options = form.options.map((option) => ({ ...option, name: option.name.trim() || 'Opción', displayType: option.displayType ?? option.type, values: option.values.map((value) => ({ ...value, label: value.label.trim() || 'Variante', thumbnailUrl: value.thumbnailUrl?.trim() || undefined, mockupUrl: undefined, printArea: null, views: form.views.map((baseView) => { const configured = value.views?.find((view) => view.viewId === baseView.id); const baseArea = normalizePrintArea({ x: Number(baseView.x), y: Number(baseView.y), width: Number(baseView.width), height: Number(baseView.height), shape: baseView.shape, radius: Number(baseView.radius), polygon: parsePolygonForm(baseView.polygon) }); const printArea = configured?.printArea ? normalizePrintArea(configured.printArea) : baseArea; const printArea3D = serializePrintArea3D(configured?.printArea3D ?? baseView.area3D); const printSurface3D = configured?.printSurface3D ?? { x: Number(baseView.surfaceX), y: Number(baseView.surfaceY), width: Number(baseView.surfaceWidth), height: Number(baseView.surfaceHeight) }; return { viewId: baseView.id, name: baseView.name.trim() || 'Vista', mockupUrl: configured?.mockupUrl?.trim() || null, printArea, printArea3D, printSurface3D, printSurface3DMode: configured?.printSurface3DMode ?? (baseView.surfaceCustomized ? 'custom' as const : 'automatic' as const) }; }) })) }));
     const meshSettings: MeshSettings = { textureWidth, textureHeight };
     const optionsWithMeshSettings = options.map((option) => ({
@@ -677,6 +695,8 @@ export default function AdminProductEditor() {
       description: form.description.trim().slice(0, 180),
       price: basePrice,
       basePrice,
+      trackInventory: form.trackInventory,
+      stockQuantity: form.trackInventory ? stockQuantity : Math.max(0, Math.floor(Number(form.stockQuantity) || 0)),
       ...(discountPercentage > 0 ? { discountPercentage } : {}),
       category: form.category.trim(),
       canvasWidth: REFERENCE_WIDTH,
@@ -738,6 +758,9 @@ export default function AdminProductEditor() {
       ...(designTemplate && designTemplate.viewIds.length ? { designTemplate } : {}),
     };
     selectedId ? updateProduct(product) : addProduct(product);
+    // Tras crear el borrador, conservarlo seleccionado para que los siguientes
+    // guardados actualicen este mismo producto sin limpiar ni recargar el formulario.
+    setSelectedId(productId);
     if (!designTemplate && existingProduct?.designTemplate) void deleteProductDesignTemplate(productId);
     try {
       await Promise.all(addonCatalog.map((addon) => {
@@ -749,8 +772,9 @@ export default function AdminProductEditor() {
       }));
     } catch (error) {
       console.error('No se pudieron sincronizar los extras asignados al producto:', error);
+      notify({ type: 'warning', title: 'Producto guardado con un detalle', message: 'No se pudieron actualizar todos los extras vinculados. Revísalos antes de publicar.' });
     }
-    resetForm();
+    if (form.name.trim()) notify({ type: 'success', title: existingProduct ? 'Producto actualizado' : 'Borrador creado', message: `${form.name.trim()} se guardó correctamente${existingProduct?.publicationStatus === 'draft' || !existingProduct ? ' como borrador' : ''}. El producto sigue abierto para que continúes editándolo.` });
   };
 
   const activeArea = activeView ? normalizePrintArea({ x: Number(activeView.x), y: Number(activeView.y), width: Number(activeView.width), height: Number(activeView.height), shape: activeView.shape, radius: Number(activeView.radius), polygon: parsePolygonForm(activeView.polygon) }) : null;
@@ -792,6 +816,7 @@ export default function AdminProductEditor() {
                 {form.catalogColors.length > 0 ? <div className="mt-4 space-y-2">{form.catalogColors.map((color, index) => <div key={index} className="grid grid-cols-[48px_minmax(0,1fr)_minmax(105px,150px)_38px] items-center gap-2 rounded-lg border border-emerald-100 bg-white p-2"><input type="color" value={color.color} onChange={(event) => updateCatalogColor(index, { color: event.target.value })} aria-label={`Tono de ${color.name}`} className="h-9 w-11 cursor-pointer rounded-md border border-slate-200 bg-white p-1" /><input value={color.name} onChange={(event) => updateCatalogColor(index, { name: event.target.value })} aria-label={`Nombre del color ${index + 1}`} placeholder="Nombre del color" className="min-w-0 rounded-md border border-slate-200 px-2.5 py-2 text-xs text-slate-800 outline-none focus:border-emerald-500" /><span className="truncate text-center font-mono text-[10px] text-slate-400">{color.color.toUpperCase()}</span><button type="button" onClick={() => setForm((current) => ({ ...current, catalogColors: current.catalogColors.filter((_, colorIndex) => colorIndex !== index) }))} aria-label={`Quitar color ${color.name}`} title="Quitar color" className="grid h-9 w-9 place-items-center rounded-md text-slate-400 transition hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button></div>)}</div> : <p className="mt-4 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-center text-xs text-slate-500">No aparecerán muestras de color en este producto.</p>}
                 <div className="mt-4 flex flex-wrap items-center gap-2"><button type="button" onClick={() => addCatalogColor({ name: 'Color personalizado', color: '#C8B6E2' })} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"><Plus size={14} />Agregar color personalizado</button><span className="text-xs text-slate-500">Pasteles:</span>{PASTEL_COLOR_PRESETS.map((preset) => { const alreadyAdded = form.catalogColors.some((color) => color.color.toLowerCase() === preset.color.toLowerCase()); return <button key={preset.color} type="button" disabled={alreadyAdded} onClick={() => addCatalogColor(preset)} title={alreadyAdded ? `${preset.name} ya está en la lista` : `Añadir ${preset.name}`} aria-label={`Añadir color ${preset.name}`} className="h-7 w-7 rounded-full border-2 border-white shadow-sm ring-1 ring-slate-200 transition hover:scale-110 disabled:cursor-default disabled:opacity-45" style={{ backgroundColor: preset.color }} />; })}</div>
               </div>
+              <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-4"><label className="flex cursor-pointer items-start gap-3"><input type="checkbox" checked={form.trackInventory} onChange={(event) => setForm((current) => ({ ...current, trackInventory: event.target.checked }))} className="mt-0.5 h-4 w-4 accent-emerald-600" /><span><span className="block text-sm font-semibold text-slate-800">Controlar existencias</span><span className="mt-1 block text-xs leading-5 text-slate-500">Actívalo para registrar las unidades disponibles. Déjalo apagado si fabricas bajo pedido.</span></span></label>{form.trackInventory && <div className="mt-3 max-w-sm"><Field label="Unidades en stock" type="number" min="0" step="1" value={form.stockQuantity} onChange={(value) => setField('stockQuantity', value)} required /><p className={`mt-2 text-xs font-medium ${Number(form.stockQuantity) <= 0 ? 'text-red-700' : Number(form.stockQuantity) <= 5 ? 'text-amber-700' : 'text-emerald-700'}`}>{!Number.isFinite(Number(form.stockQuantity)) || form.stockQuantity === '' ? 'Indica una cantidad válida.' : Number(form.stockQuantity) <= 0 ? 'Sin existencias' : Number(form.stockQuantity) <= 5 ? `Quedan pocas unidades: ${Math.floor(Number(form.stockQuantity))}` : 'Existencias suficientes'}</p></div>}</div>
             </div>
           </section>
           )}
@@ -883,7 +908,7 @@ export default function AdminProductEditor() {
                 {activeArea3D && <div className="space-y-3 rounded-xl border border-sky-200 bg-white p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-semibold text-slate-800">Proyección 3D · {activeView.name || `Vista ${activeIndex + 1}`}</h3><p className="mt-1 text-xs text-slate-500">Edita los nodos de la faja plana; esta calibración se guarda por vista.</p></div><button type="button" onClick={() => resetViewArea3DFrom2D(activeIndex)} className="text-xs font-semibold text-sky-700 underline underline-offset-2 hover:text-sky-900">Volver a usar zona 2D</button></div>
                   <div><PrintArea3DEditor viewName={activeView.name || `Vista ${activeIndex + 1}`} area={activeArea3D} aspectRatio={1} mockupUrl={activeView.mockupUrl} onChange={(area) => setViewArea3D(activeIndex, area)} /></div>
                   <div className={`grid gap-3 ${form.views.length > 1 && form.model3dUrl.trim() ? 'xl:grid-cols-[minmax(0,1fr)_260px]' : ''}`}>
-                    <div className="h-[420px] min-h-[350px] overflow-hidden rounded-xl border border-slate-200 bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] p-2">{adminArea && adminPreviewProduct.model3dUrl ? <Product3DViewer product={adminPreviewProduct} componentColors={Object.fromEntries(form.customizableParts.map((part) => [part.meshName, part.defaultColor]))} enabledMeshNames={form.customizableParts.filter((part) => part.enabled !== false).map((part) => part.meshName)} showSafeAreaGuide safeArea={adminArea} activeViewIndex={activeIndex} activeViewName={activeView.name} /> : <div className="grid h-full place-items-center rounded-lg bg-slate-50 px-6 text-center text-xs text-slate-500">{localGLBFile ? 'El archivo local ya se inspeccionó arriba. Agrega su ruta pública para proyectarlo sobre la malla y guardarlo en la tienda.' : 'Selecciona un archivo .GLB en «Vistas y zonas» o indica una ruta pública para proyectar sobre la malla 3D.'}</div>}</div>
+                    <div className="h-[420px] min-h-[350px] overflow-hidden rounded-xl border border-slate-200 bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px] p-2">{adminArea && adminPreviewProduct.model3dUrl ? <Product3DViewer product={adminPreviewProduct} componentColors={Object.fromEntries(form.customizableParts.map((part) => [part.meshName, part.defaultColor]))} enabledMeshNames={form.customizableParts.filter((part) => part.enabled !== false).map((part) => part.meshName)} showSafeAreaGuide showSafeAreaInPanorama safeArea={adminArea} activeViewIndex={activeIndex} activeViewName={activeView.name} /> : <div className="grid h-full place-items-center rounded-lg bg-slate-50 px-6 text-center text-xs text-slate-500">{localGLBFile ? 'El archivo local ya se inspeccionó arriba. Agrega su ruta pública para proyectarlo sobre la malla y guardarlo en la tienda.' : 'Selecciona un archivo .GLB en «Vistas y zonas» o indica una ruta pública para proyectar sobre la malla 3D.'}</div>}</div>
                     {form.views.length > 1 && form.model3dUrl.trim() && <div className="flex flex-col justify-center rounded-xl border border-amber-200 bg-amber-50/70 p-4">
                       <h3 className="text-sm font-semibold leading-5 text-slate-900">Tramo imprimible 360°</h3><p className="mt-1 text-xs leading-5 text-slate-600">Ajusta los límites mientras observas las marcas en el modelo. Las áreas rayadas del lienzo quedan sin impresión.</p>
                       <div className="mt-4 h-5 overflow-hidden rounded-full border border-slate-300 bg-[repeating-linear-gradient(135deg,#d1d5db_0px,#d1d5db_5px,#f8fafc_5px,#f8fafc_10px)]"><div className="h-full rounded-sm bg-emerald-500/80" style={{ marginLeft: `${panoramaPrintRange.startPercent}%`, width: `${panoramaPrintRange.endPercent - panoramaPrintRange.startPercent}%` }} /></div>
