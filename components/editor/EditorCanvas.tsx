@@ -16,6 +16,7 @@ import { loadGoogleFonts } from '@/lib/googleFonts';
 import { libraryFontWeights } from '@/lib/googleFontLibrary';
 import { TYPOGRAPHY_PRESETS, presetFontRequests } from '@/components/editor/typographyPresets';
 import { restackGroup } from '@/components/editor/groupStacking';
+import { sanitizeSvgMarkup } from '@/src/utils/sanitizeSvg';
 import { createStoredZip } from '@/src/utils/zipStore';
 import {
   decodeDesignBackground,
@@ -5628,36 +5629,40 @@ export default function EditorCanvas({ product: initialProduct, componentColors 
       // ilustraciones a color para insertarse en un tamaño usable. Si se omite
       // se conserva el escalado histórico (1.5) del buscador de iconos.
       handleAddSVG = async (e: Event) => {
-        const customEvent = e as CustomEvent<{ svgUrl?: string; size?: number }>;
+        const customEvent = e as CustomEvent<{ svgUrl?: string; svgText?: string; size?: number }>;
         const url = customEvent.detail?.svgUrl;
+        const uploadedSvgText = customEvent.detail?.svgText;
         const requestedSize = customEvent.detail?.size;
         const canvas = fabricCanvasRef.current;
-        if (!url || !canvas) return;
+        if ((!url && !uploadedSvgText) || !canvas) return;
 
         try {
           // Los recursos Iconify usan el proxy same-origin de Next.js, que ya
           // realiza el reintento entre los hosts upstream disponibles.
-          const iconifyHosts = url.startsWith('/api/iconify/')
-            ? [window.location.origin]
-            : ['api.iconify.design', 'api.simplesvg.com', 'api.unisvg.com'];
-          let svgText = '';
-          let lastError: unknown;
-          for (const host of iconifyHosts) {
-            try {
-              const candidateUrl = host === window.location.origin
-                ? new URL(url, window.location.origin).toString()
-                : url.replace(/^https:\/\/[^/]+/, `https://${host}`);
-              const response = await fetch(candidateUrl);
-              if (!response.ok) throw new Error(`Iconify respondió ${response.status}`);
-              const text = await response.text();
-              if (!text.includes('<svg')) throw new Error('El recurso no contiene un SVG válido.');
-              svgText = text;
-              break;
-            } catch (error) {
-              lastError = error;
+          let svgText = uploadedSvgText ?? '';
+          if (!svgText && url) {
+            const iconifyHosts = url.startsWith('/api/iconify/')
+              ? [window.location.origin]
+              : ['api.iconify.design', 'api.simplesvg.com', 'api.unisvg.com'];
+            let lastError: unknown;
+            for (const host of iconifyHosts) {
+              try {
+                const candidateUrl = host === window.location.origin
+                  ? new URL(url, window.location.origin).toString()
+                  : url.replace(/^https:\/\/[^/]+/, `https://${host}`);
+                const response = await fetch(candidateUrl);
+                if (!response.ok) throw new Error(`Iconify respondió ${response.status}`);
+                const text = await response.text();
+                if (!text.includes('<svg')) throw new Error('El recurso no contiene un SVG válido.');
+                svgText = text;
+                break;
+              } catch (error) {
+                lastError = error;
+              }
             }
+            if (!svgText) throw lastError instanceof Error ? lastError : new Error('No se pudo cargar el recurso gráfico.');
           }
-          if (!svgText) throw lastError instanceof Error ? lastError : new Error('No se pudo cargar el recurso gráfico.');
+          svgText = sanitizeSvgMarkup(svgText);
 
           const targetCanvas = fabricCanvasRef.current;
           if (!targetCanvas) return;

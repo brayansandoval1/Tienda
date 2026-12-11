@@ -11,6 +11,7 @@ import LayersPanel from '@/components/editor/LayersPanel';
 import SmartInputPanel from '@/components/editor/SmartInputPanel';
 import TypographyPresetsPanel from '@/components/editor/TypographyPresetsPanel';
 import type { TypographyPresetCategory } from '@/components/editor/typographyPresets';
+import { sanitizeSvgMarkup } from '@/src/utils/sanitizeSvg';
 
 const forms = [
   { label: 'Cuadrado', icon: Square, shape: 'rect' },
@@ -107,7 +108,8 @@ const dispatchReplaceText = (id: string, text: string) => {
 
 export default function SidebarPanel({ product, canManageTemplates = false }: { product?: Product; canManageTemplates?: boolean }) {
   const catalogProducts = useProductStore((state) => state.products);
-  const [uploadedImages, setUploadedImages] = useState<string[]>([]);
+  const [uploadedImages, setUploadedImages] = useState<Array<{ previewUrl: string; svgText?: string }>>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [iconQuery, setIconQuery] = useState('');
   const [iconResults, setIconResults] = useState<string[]>([]);
   const [iconLoading, setIconLoading] = useState(false);
@@ -1107,36 +1109,44 @@ export default function SidebarPanel({ product, canManageTemplates = false }: { 
         <input
           id="upload-image"
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.svg"
           className="sr-only"
           onChange={(e) => {
             const file = e.target.files?.[0];
             if (file) {
+              setUploadError(null);
+              const isSvg = file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg');
               const reader = new FileReader();
+              reader.onerror = () => setUploadError('No se pudo leer el archivo. Intenta con otro PNG o SVG.');
               reader.onload = (fEvent) => {
-                const dataUrl = fEvent.target?.result as string;
-                if (dataUrl) {
-                  // ✅ 1. PRIMERO agregar a la lista de subidos (CON VERIFICACIÓN DE DUPLICADOS)
-                  setUploadedImages((prev) => {
-                    const exists = prev.some((existingUrl) => existingUrl === dataUrl);
-                    if (exists) return prev;
-                    return [...prev, dataUrl];
-                  });
-
-                  // ✅ 2. LUEGO agregar al canvas
-                  window.dispatchEvent(new CustomEvent('editor:add-image', { detail: { dataUrl } }));
+                try {
+                  if (isSvg) {
+                    const svgText = sanitizeSvgMarkup(String(fEvent.target?.result ?? ''));
+                    const previewUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`;
+                    setUploadedImages((prev) => [...prev, { previewUrl, svgText }]);
+                    window.dispatchEvent(new CustomEvent('editor:add-svg', { detail: { svgText, size: 300 } }));
+                  } else {
+                    const dataUrl = String(fEvent.target?.result ?? '');
+                    if (!dataUrl.startsWith('data:image/')) throw new Error('El archivo no es una imagen compatible.');
+                    setUploadedImages((prev) => prev.some((item) => item.previewUrl === dataUrl) ? prev : [...prev, { previewUrl: dataUrl }]);
+                    window.dispatchEvent(new CustomEvent('editor:add-image', { detail: { dataUrl } }));
+                  }
+                } catch (error) {
+                  setUploadError(error instanceof Error ? error.message : 'No se pudo procesar el archivo.');
                 }
               };
-              reader.readAsDataURL(file);
-              // Limpiar input para permitir subir el mismo archivo nuevamente
+              if (isSvg) reader.readAsText(file);
+              else reader.readAsDataURL(file);
               e.target.value = '';
             }
           }}
         />
+        <p className="text-xs text-slate-500">PNG conserva transparencia. SVG se agrega como un solo elemento vectorial; sus partes no se editan por separado.</p>
+        {uploadError && <p role="alert" className="text-xs font-medium text-rose-600">{uploadError}</p>}
         {uploadedImages.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
-            {uploadedImages.map((url, index) => (
-              <img key={index} src={url} alt={`Uploaded ${index + 1}`} className="h-24 w-full cursor-pointer rounded-xl object-cover transition hover:opacity-80" onClick={() => window.dispatchEvent(new CustomEvent('editor:add-image', { detail: { dataUrl: url } }))} />
+            {uploadedImages.map((item, index) => (
+              <img key={`${index}-${item.previewUrl.slice(0, 32)}`} src={item.previewUrl} alt={`Diseño subido ${index + 1}`} title="Agregar al lienzo" className="h-24 w-full cursor-pointer rounded-xl bg-white object-contain p-1 transition hover:opacity-80" onClick={() => item.svgText ? window.dispatchEvent(new CustomEvent('editor:add-svg', { detail: { svgText: item.svgText, size: 300 } })) : window.dispatchEvent(new CustomEvent('editor:add-image', { detail: { dataUrl: item.previewUrl } }))} />
             ))}
           </div>
         )}
