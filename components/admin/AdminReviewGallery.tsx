@@ -704,7 +704,7 @@ export default function AdminReviewGallery({ productId }: { productId: string })
                 {([
                   ['x', 'Horizontal', -40, 40, 1, '%'],
                   ['y', 'Vertical', -40, 40, 1, '%'],
-                  ['scale', 'Tamaño', 0.5, 1.8, 0.05, '×'],
+                  ['scale', 'Tamaño', 0.5, 4, 0.05, '×'],
                 ] as const).map(([key, label, min, max, step, suffix]) => (
                   <label key={key} className="block text-[11px] font-semibold text-slate-600">
                     <span className="mb-1 flex items-center justify-between">
